@@ -1,6 +1,6 @@
 # AI Wallpaper Workshop - Dual-remote sync script
 # Usage: powershell -ExecutionPolicy Bypass -File tools\sync.ps1
-# Pushes current branch to Gitee (direct) and GitHub (via frp proxy, auto on/off).
+# Pushes current branch to Gitee (direct) and GitHub (direct first; frp proxy fallback, auto on/off).
 # Gitee token is read from env var GITEE_TOKEN (session env, never stored in repo).
 
 $ErrorActionPreference = "Stop"
@@ -20,50 +20,39 @@ if (Test-Path $tokenFile) {
     Write-Host "  [skip] token file not found: $tokenFile" -ForegroundColor Yellow
 }
 
-# ---------- 2) GitHub (via Singapore frp proxy; auto start/stop) ----------
-Write-Host "[2/2] Push GitHub (via proxy)..."
-$frpDir = "<frp-config-dir>"
-$frpcExe = Join-Path $frpDir "frpc.exe"
-if (Test-Path $frpcExe) {
-    $weStartedProxy = -not (Get-Process frpc -ErrorAction SilentlyContinue)
-    if ($weStartedProxy) {
-        Start-Process $frpcExe "-c frpc.toml" -WorkingDirectory $frpDir -WindowStyle Hidden
-        Start-Sleep 4
-    }
-    $env:HTTP_PROXY = "http://127.0.0.1:8877"
-    $env:HTTPS_PROXY = "http://127.0.0.1:8877"
-    try {
-        git push origin main
-        Write-Host "  GitHub done" -ForegroundColor Green
-    } finally {
-        Remove-Item Env:HTTP_PROXY, Env:HTTPS_PROXY -ErrorAction SilentlyContinue
-        if ($weStartedProxy) {
-            Get-Process frpc -ErrorAction SilentlyContinue | Stop-Process -Force
-            Write-Host "  proxy stopped"
-        }
-    }
+# ---------- 2) GitHub (direct first; fallback: frp proxy, auto start/stop) ----------
+Write-Host "[2/2] Push GitHub..."
+git push origin main
+if ($LASTEXITCODE -eq 0) {
+    Write-Host "  GitHub done (direct)" -ForegroundColor Green
 } else {
-    # fallback: try to resolve frp dir with wildcard (robust against path edits)
-    $alt = Get-ChildItem "$env:FRP_HOME" -Recurse -Filter "frpc.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($alt) {
-        Write-Host "  [info] using frpc at: $($alt.FullName)"
-        $frpDir = $alt.DirectoryName
-        $weStartedProxy = -not (Get-Process frpc -ErrorAction SilentlyContinue)
-        if ($weStartedProxy) {
-            Start-Process $alt.FullName "-c frpc.toml" -WorkingDirectory $frpDir -WindowStyle Hidden
-            Start-Sleep 4
-        }
+    Write-Host "  direct push failed, falling back to frp proxy..." -ForegroundColor Yellow
+    # Pick frpc.exe whose directory also contains frpc.toml.
+    # Path comes from the filesystem (not hardcoded) to stay ASCII-safe.
+    $frpc = Get-ChildItem "$env:FRP_HOME" -Recurse -Filter "frpc.exe" -ErrorAction SilentlyContinue |
+        Where-Object { Test-Path (Join-Path $_.DirectoryName "frpc.toml") } |
+        Select-Object -First 1
+    if ($frpc) {
+        $frpDir = $frpc.DirectoryName
+        Write-Host "  using frpc at: $($frpc.FullName)"
+        Start-Process $frpc.FullName "-c frpc.toml" -WorkingDirectory $frpDir -WindowStyle Hidden
+        Start-Sleep 5
         $env:HTTP_PROXY = "http://127.0.0.1:8877"
         $env:HTTPS_PROXY = "http://127.0.0.1:8877"
         try {
             git push origin main
-            Write-Host "  GitHub done" -ForegroundColor Green
+            if ($LASTEXITCODE -eq 0) {
+                Write-Host "  GitHub done (via proxy)" -ForegroundColor Green
+            } else {
+                Write-Host "  [fail] proxy push also failed" -ForegroundColor Red
+            }
         } finally {
             Remove-Item Env:HTTP_PROXY, Env:HTTPS_PROXY -ErrorAction SilentlyContinue
-            if ($weStartedProxy) { Get-Process frpc -ErrorAction SilentlyContinue | Stop-Process -Force }
+            Get-Process frpc -ErrorAction SilentlyContinue | Stop-Process -Force
+            Write-Host "  proxy stopped"
         }
     } else {
-        Write-Host "  [skip] frpc.exe not found under $env:FRP_HOME" -ForegroundColor Yellow
+        Write-Host "  [fail] no frpc.exe with frpc.toml found under $env:FRP_HOME" -ForegroundColor Red
     }
 }
 
