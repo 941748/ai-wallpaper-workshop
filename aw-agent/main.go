@@ -13,6 +13,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/hmac"
@@ -29,6 +30,7 @@ import (
 	_ "image/png" // ComfyUI 出图为 PNG
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -45,7 +47,7 @@ import (
 
 // Version 当前代理版本(S3 版本管理: 发版时改这里, 与 Gitee tag agent-vX 对应)。
 // v1.1.0: P5——按物理尺寸自算渲染尺寸(max_side 限宽)并放大回物理再上传。
-const Version = "1.1.0"
+const Version = "1.1.1"
 
 type ossConf struct {
 	AkID     string `json:"ak_id"`
@@ -85,11 +87,23 @@ var (
 	renderBusy atomic.Bool // 渲染中不执行自更新退出
 	wfDir      string
 	comfyBase  string
-	httpc      = &http.Client{Timeout: 60 * time.Second}
-	oldServer  bool // 服务端尚未升级(claim 404)时只提示一次
-	lastProbe  time.Time
-	lastLaunch time.Time
-	unhealthy  int
+	// 跨境链路高RTT/丢包: Go 默认握手10s 实测频发 TLS handshake timeout → 放宽 30s; 拨号20s, TCP保活30s
+	httpTr = &http.Transport{
+		DialContext:         (&net.Dialer{Timeout: 20 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		TLSHandshakeTimeout: 30 * time.Second,
+		IdleConnTimeout:     60 * time.Second,
+		MaxIdleConns:        8,
+	}
+	httpc       = &http.Client{Timeout: 60 * time.Second, Transport: httpTr}
+	sseHttpc    = &http.Client{Transport: httpTr} // SSE 长连接专用: 无整体超时
+	oldServer   bool // 服务端尚未升级(claim 404)时只提示一次
+	lastProbe   time.Time
+	lastLaunch  time.Time
+	unhealthy   int
+	sseUp       atomic.Bool // SSE 在线(在线=事件唤醒+60s兜底; 断=回退轮询)
+	sseKick     atomic.Bool // 服务端推来新任务唤醒
+	sseDownLog  atomic.Bool // 断线日志状态机: false=无断线, true=已打过断线日志
+	sseDisabled atomic.Bool // 旧服务端无 SSE 接口 → 永久纯轮询
 )
 
 func main() {
@@ -125,6 +139,11 @@ func main() {
 
 	go watchdogLoop()
 	go updateCheckLoop()
+	go sseLoop()
+
+	claimBackoffBase := time.Duration(cfg.PollSeconds) * time.Second
+	failStreak := 0
+	var lastClaimAt time.Time
 
 	for {
 		if comfyBase == "" || time.Since(lastProbe) > time.Minute {
@@ -132,6 +151,19 @@ func main() {
 		}
 		if comfyBase == "" {
 			log.Printf("ComfyUI 未就绪(探 %v), %ds 后重试", cfg.ComfyPorts, cfg.PollSeconds)
+			sleep()
+			continue
+		}
+		// 领任务节奏(P3后 SSE 化): 事件唤醒立即领; 每 60s 兜底领一次(心跳+漏事件保险);
+		// SSE 断线时每轮都领=原轮询语义, 失败自适应退避(5→10→20→30s)。
+		need := sseKick.Swap(false)
+		if !need && !sseUp.Load() {
+			need = true
+		}
+		if !need && time.Since(lastClaimAt) >= 60*time.Second {
+			need = true
+		}
+		if !need {
 			sleep()
 			continue
 		}
@@ -143,11 +175,26 @@ func main() {
 					log.Printf("服务端暂无新协议 claim 接口(待服务端升级后自动开始领任务): %v", err)
 				}
 			} else {
-				log.Printf("领任务失败: %v", err)
+				failStreak++
+				// 同因连错降噪: 只报首条与每 10 条(治"一直报错"刷屏)
+				if failStreak == 1 || failStreak%10 == 0 {
+					log.Printf("领任务失败(连续 %d 次): %v", failStreak, err)
+				}
+				d := claimBackoffBase
+				for i := 0; i < minInt(failStreak-1, 3) && d < 30*time.Second; i++ {
+					d *= 2
+				}
+				if d > 30*time.Second {
+					d = 30 * time.Second
+				}
+				time.Sleep(d)
+				continue
 			}
 			sleep()
 			continue
 		}
+		failStreak = 0
+		lastClaimAt = time.Now()
 		oldServer = false
 		if task == nil {
 			sleep()
@@ -178,6 +225,118 @@ func main() {
 }
 
 func sleep() { time.Sleep(time.Duration(cfg.PollSeconds) * time.Second) }
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+// ---------- SSE 长连接(任务门铃) ----------
+// 语义: 服务端有新任务推 event:task → 立即 claim; 流只当门铃, 领任务仍走原 claim(原子性不变)。
+// 断线: 退避重连(2s 起翻倍至 30s), 日志只打状态转换一条; 断线期间主循环按 PollSeconds 轮询兜底。
+
+func sseLoop() {
+	backoff := 2 * time.Second
+	for {
+		if sseDisabled.Load() {
+			return
+		}
+		err := sseSession()
+		sseUp.Store(false)
+		if sseDisabled.Load() {
+			return
+		}
+		if err != nil && !sseDownLog.Swap(true) {
+			log.Printf("SSE 长连接断开(%v), 退避重连(2s 起翻倍至 30s, 期间保持 %ds 轮询兜底)", err, cfg.PollSeconds)
+		}
+		time.Sleep(backoff)
+		if err != nil {
+			backoff *= 2
+			if backoff > 30*time.Second {
+				backoff = 30 * time.Second
+			}
+		} else {
+			backoff = 2 * time.Second
+		}
+	}
+}
+
+// sseSession 一条 SSE 连接的生命周期: 建立→收门铃事件→(断)返回错误交 sseLoop 退避。
+// 心跳=连接建立+每60s兜底claim(不向流写数据, 避免 GET body 被代理层剥离导致秒断)。
+// 静默检测: 服务端每 20s 发 keepalive, 60s 收不到任何数据视为半死链主动断开重连。
+func sseSession() error {
+	req, err := http.NewRequest(http.MethodGet, cfg.Server+"/api/v1/agent/stream", nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+cfg.AgentToken)
+	req.Header.Set("Accept", "text/event-stream")
+	resp, err := sseHttpc.Do(req)
+	if err != nil {
+		return fmt.Errorf("服务端不可达: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed ||
+		resp.StatusCode == http.StatusFound {
+		// 旧版服务端无此路由: 404/405, 或被官网兜底的 GET跳主页 302 接走 → 视同旧版, 退纯轮询
+		sseDisabled.Store(true)
+		log.Printf("服务端暂无 SSE 接口(旧版), 使用纯轮询模式")
+		return nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("SSE HTTP %d", resp.StatusCode)
+	}
+	sseUp.Store(true)
+	if sseDownLog.Swap(false) {
+		log.Printf("SSE 长连接已恢复")
+	} else {
+		log.Printf("SSE 长连接已建立(新任务即时唤醒, 每 60s 兜底轮询)")
+	}
+
+	lines := make(chan string, 16)
+	readErr := make(chan error, 1)
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		sc := bufio.NewScanner(resp.Body)
+		for sc.Scan() {
+			select {
+			case lines <- sc.Text():
+			case <-done:
+				return
+			}
+		}
+		if sc.Err() != nil {
+			readErr <- sc.Err()
+		} else {
+			readErr <- io.EOF
+		}
+	}()
+
+	silence := time.NewTimer(60 * time.Second)
+	defer silence.Stop()
+	for {
+		select {
+		case line := <-lines:
+			if !silence.Stop() {
+				select {
+				case <-silence.C:
+				default:
+				}
+			}
+			silence.Reset(60 * time.Second)
+			if strings.HasPrefix(line, "event: task") {
+				sseKick.Store(true)
+			}
+		case err := <-readErr:
+			return fmt.Errorf("流读取结束: %w", err)
+		case <-silence.C:
+			return fmt.Errorf("60s 无服务端数据(疑似断链)")
+		}
+	}
+}
 
 // ---------- ComfyUI 探测与看门狗 ----------
 
@@ -239,6 +398,17 @@ func watchdogLoop() {
 // ---------- 云端协议 ----------
 
 func agentPost(path string, payload any, out any) error {
+	err := agentPostOnce(path, payload, out)
+	// 即时重试一次(仅传输层失败"服务端不可达": 拨号/TLS/超时/RST), 吃掉一次 RTO 重传尖峰;
+	// HTTP 状态/信封类错误不重试, 避免语义性重放。
+	if err != nil && strings.Contains(err.Error(), "服务端不可达") {
+		time.Sleep(2 * time.Second)
+		return agentPostOnce(path, payload, out)
+	}
+	return err
+}
+
+func agentPostOnce(path string, payload any, out any) error {
 	body, _ := json.Marshal(payload)
 	req, err := http.NewRequest(http.MethodPost, cfg.Server+path, bytes.NewReader(body))
 	if err != nil {
