@@ -9,8 +9,10 @@ import (
 )
 
 // 空闲主动预生成参数: 每用户 ready 目标 / 活跃窗口 / 单次调度上限。
+// ready 目标=1(2026-11-17 负责人拍板: 本地池与云池各自只缓存一张, 不存太多);
+// 窗口口径=ready+在途, 故在途订单自然 ≤1(在途满即不下单, 客户端先提货现成图)。
 const (
-	proactiveReadyTarget  = 2
+	proactiveReadyTarget  = 1
 	proactiveActiveWindow = 24 * time.Hour
 	proactiveMaxPerTick   = 4
 )

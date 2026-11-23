@@ -31,12 +31,15 @@ type API struct {
 	adminToken string
 	version    string
 	logf       func(string, ...any)
+	panelAddr  string // P3: 面板进程地址(cloud 侧管理路由反代目标; 空=直连, 测试/单进程开发用)
+	jobNotify  chan struct{} // SSE 任务唤醒(chan容量1, notifyNewJob 非阻塞合并信号)
 
 	genHour, genDay int
 	llmHour, llmDay int
 	androidGenDay   int // 安卓端独立出图日配额(与 PC 同账号但分开计数)
 	agentSeen       atomic.Int64   // 代理最近一次请求( Unix 秒; 0=从未连接), 供 health/看板
 	agentVer        atomic.Value   // string: 代理自报版本(claim 携带)
+	agentPersisted  atomic.Int64   // 心跳上次落库时刻( Unix 秒, 节流 ≥30s 写 agent_state )
 }
 
 // agentVersion 代理自报版本(空=未上报)。
@@ -77,10 +80,8 @@ func (a *API) Routes() http.Handler {
 	mux.HandleFunc("POST /api/v1/profile", a.handleProfileSave)
 	mux.HandleFunc("GET /api/v1/android/latest", a.handleAndroidLatest)
 	mux.HandleFunc("GET /d/{code}", a.handleLinkPage)
-	mux.HandleFunc("GET /admin", a.handleAdmin)
-	mux.HandleFunc("POST /api/v1/admin/users/delete", a.handleAdminDeleteUser)
-	mux.HandleFunc("GET /admin/migrate-oss", a.handleMigrateOSS)
-	mux.HandleFunc("GET /admin/echarts.min.js", a.handleEcharts)
+	// 管理面板(P3 分离): 反代到面板进程; panelAddr 空=直连(测试/单进程)
+	a.registerAdmin(mux, a.adminViaPanel())
 	// 客户端自更新分发
 	mux.Handle("GET /releases/", http.StripPrefix("/releases/",
 		http.FileServer(http.Dir(filepath.Join(a.dataDir, "releases")))))
@@ -91,6 +92,7 @@ func (a *API) Routes() http.Handler {
 	mux.HandleFunc("GET /go/apk", a.handleGoAPK)
 	mux.HandleFunc("GET /go/agent", a.handleGoAgent)
 	mux.HandleFunc("POST /api/v1/agent/claim", a.handleAgentClaim)
+	mux.HandleFunc("GET /api/v1/agent/stream", a.handleAgentStream)
 	mux.HandleFunc("GET /api/v1/agent/latest", a.handleAgentLatest)
 	mux.HandleFunc("POST /api/v1/agent/rendered", a.handleAgentRendered)
 	return mux

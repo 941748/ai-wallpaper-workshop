@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/subtle"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -31,7 +32,60 @@ func (a *API) authAgent(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	a.agentSeen.Store(time.Now().Unix())
+	// 心跳节流落库(≥30s): 面板进程看板 KPI 回读 m015 agent_state; 高频轮询不每拍写盘
+	if now := time.Now().Unix(); now-a.agentPersisted.Load() >= 30 {
+		a.agentPersisted.Store(now)
+		if err := a.st.TouchAgent(now, ""); err != nil {
+			a.logf("agent 心跳落库失败: %v", err)
+		}
+	}
 	return true
+}
+
+// notifyNewJob 新任务入队 → 唤醒 SSE 等待中的 agent(容量1, 信号合并; jobNotify 为 nil 时安全空操作)。
+func (a *API) notifyNewJob() {
+	if a.jobNotify == nil {
+		return
+	}
+	select {
+	case a.jobNotify <- struct{}{}:
+	default:
+	}
+}
+
+// handleAgentStream SSE 长连接: 有任务即时推"门铃"事件——agent 收到才去 claim,
+// **领任务仍走原 claim 端点**(条件更新保原子, 协议零变更); 断线由 agent 退避重连+轮询兜底。
+// 心跳口径: 连接建立(authAgent) + agent 侧每 60s 兜底 claim 刷新 agentSeen——不依赖客户端向流内写数据
+// (GET body 可能被代理层剥离, 收到即关流会造成本该长连的流秒断)。keepalive 注释仅防中间设备断流。
+func (a *API) handleAgentStream(w http.ResponseWriter, r *http.Request) {
+	if !a.authAgent(w, r) {
+		return
+	}
+	fl, ok := w.(http.Flusher)
+	if !ok {
+		writeFail(w, http.StatusInternalServerError, "stream unsupported")
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.WriteHeader(http.StatusOK)
+	_, _ = fmt.Fprintf(w, "event: hello\ndata: {}\n\n")
+	fl.Flush()
+
+	keep := time.NewTicker(20 * time.Second)
+	defer keep.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-keep.C:
+			_, _ = fmt.Fprintf(w, ": keepalive\n\n")
+			fl.Flush()
+		case <-a.jobNotify:
+			_, _ = fmt.Fprintf(w, "event: task\ndata: {}\n\n")
+			fl.Flush()
+		}
+	}
 }
 
 // handleAgentClaim 领取渲染任务: normal 优先, 空了才给 idle(预生成)。
@@ -45,7 +99,14 @@ func (a *API) handleAgentClaim(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body)
 	if body.Version != "" {
+		prev, _ := a.agentVer.Load().(string)
 		a.agentVer.Store(body.Version)
+		// 仅版本变化(代理升级/首连)即刻落库; 每拍都带的同版本不写, 不绕过 authAgent 节流
+		if body.Version != prev {
+			if err := a.st.TouchAgent(time.Now().Unix(), body.Version); err != nil {
+				a.logf("agent 版本落库失败: %v", err)
+			}
+		}
 	}
 	job, err := a.st.ClaimNextJob()
 	if err != nil {

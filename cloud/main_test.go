@@ -68,6 +68,7 @@ func newTestServer(t *testing.T, llmBase string, withLLM bool) *testServer {
 	q := &queue{st: st, logf: func(string, ...any) {}}
 	api := &API{st: st, llm: llmClient, reg: reg, q: q, dataDir: data,
 		version: "test", logf: func(string, ...any) {},
+		jobNotify: make(chan struct{}, 1),
 		genHour: 12, genDay: 60, llmHour: 16, llmDay: 90, androidGenDay: 12}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -687,7 +688,7 @@ func TestPolicyEndpoint(t *testing.T) {
 	if err := json.Unmarshal(raw, &env); err != nil || !env.Success {
 		t.Fatalf("policy decode: %v %s", err, raw)
 	}
-	if env.Data.PoolTarget != 3 || len(env.Data.ActiveBlocks) != 3 || len(env.Data.PauseOptions) != 3 {
+	if env.Data.PoolTarget != 1 || len(env.Data.ActiveBlocks) != 3 || len(env.Data.PauseOptions) != 3 {
 		t.Fatalf("default policy unexpected: %+v", env.Data)
 	}
 	// 部署 policy.json: 改文件即生效(无需重启)

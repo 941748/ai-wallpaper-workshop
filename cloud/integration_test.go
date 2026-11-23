@@ -136,19 +136,25 @@ func TestClientTickAgainstRealCloud(t *testing.T) {
 	if n, _ := ts.st.CountPregens(userID); n == 0 {
 		t.Fatal("pregen not submitted")
 	}
-	// 等待 3 张预生成全部就绪(idle 队列, 测试中延迟 1ms; worker 每 2s 消化一单)
+	// 等待预生成就绪(idle 队列, 测试中延迟 1ms; worker 每 2s 消化一单)
+	// 池缓存上限=1(2026-11-17 负责人: 本地池/云池各自只存一张), 故只需 1 张就绪
 	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
-		if n, _ := ts.st.CountReadyPregens(userID); n >= 3 {
+		if n, _ := ts.st.CountReadyPregens(userID); n >= 1 {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if n, _ := ts.st.CountReadyPregens(userID); n < 3 {
-		t.Fatalf("pregen not all ready, ready=%d", n)
+	if n, _ := ts.st.CountReadyPregens(userID); n < 1 {
+		t.Fatalf("pregen not ready, ready=%d", n)
 	}
 
-	// 第二轮: 现取出图 + 在途预生成全部提回本地备用池(一次可提多张)
+	// 第二轮: 池优先命中(2026-11-17 新语义: 自动换图优先现成图, 云池直拉秒换)
+	// 直拉前记下本地在途单 ID, 换完必须已对账移除(否则补池永远卡"等这单")
+	pulledID := ""
+	if ps := pool.LoadPendings(clientDir); len(ps) > 0 {
+		pulledID = ps[0].JobID
+	}
 	now = now.Add(1 * time.Hour)
 	wpPath = ""
 	if err := tick.RunOnce(context.Background(), env); err != nil {
@@ -158,17 +164,20 @@ func TestClientTickAgainstRealCloud(t *testing.T) {
 		t.Fatal("round2: wallpaper not applied")
 	}
 	prompts, _ = ts.st.AdminRecentPrompts(5)
-	if prompts[0].Source != "cloud" {
-		t.Fatalf("round2 should be realtime, got source=%s", prompts[0].Source)
+	if prompts[0].Source != "pool" {
+		t.Fatalf("round2 should hit pool(现成图优先), got source=%s", prompts[0].Source)
 	}
-	if pool.Count(clientDir) != 3 {
-		t.Fatalf("round2: pool count=%d want 3", pool.Count(clientDir))
+	// 云池直拉不落本地文件(本地池保持空, 由补池后续填充)
+	if pool.Count(clientDir) != 0 {
+		t.Fatalf("round2: pool count=%d want 0 (云直拉不落本地)", pool.Count(clientDir))
 	}
-	if len(pool.LoadPendings(clientDir)) != 0 {
-		t.Fatal("round2: pending should be cleared after delivery")
+	for _, p := range pool.LoadPendings(clientDir) {
+		if pulledID != "" && p.JobID == pulledID {
+			t.Fatalf("直拉消费的在途单 %s 未从本地 pendings 移除", pulledID)
+		}
 	}
 
-	// 第二轮补: 备用池命中(秒换, 不再请求云端出图)
+	// 第二轮补: 池空(云直拉不落本地、新在途未就绪) → 现场出图兜底链路仍通
 	now = now.Add(3*time.Hour + 30*time.Minute)
 	wpPath = ""
 	if err := tick.RunOnce(context.Background(), env); err != nil {
@@ -178,11 +187,12 @@ func TestClientTickAgainstRealCloud(t *testing.T) {
 		t.Fatal("round2b: wallpaper not applied")
 	}
 	prompts, _ = ts.st.AdminRecentPrompts(5)
-	if prompts[0].Source != "pool" {
-		t.Fatalf("round2b should hit pool, got source=%s", prompts[0].Source)
+	if prompts[0].Source != "cloud" {
+		t.Fatalf("round2b should be realtime(池空兜底), got source=%s", prompts[0].Source)
 	}
-	if pool.Count(clientDir) != 2 {
-		t.Fatalf("round2b: pool count=%d want 2 (3-1 命中消耗)", pool.Count(clientDir))
+	// 池上限=1: 轮末补池合法回填至多1 张(在途就绪即提回), 不得超上限
+	if pool.Count(clientDir) > 1 {
+		t.Fatalf("round2b: pool count=%d want <=1 (池上限)", pool.Count(clientDir))
 	}
 
 	// 第三轮: 满意度回访"换个风格"到期(注意与 env.Now 用同一时间基准)
