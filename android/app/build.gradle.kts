@@ -20,8 +20,8 @@ android {
         applicationId = "space.cybermesh.wallpaper"
         minSdk = 26
         targetSdk = 34
-        versionCode = 20
-        versionName = "1.1.14"
+        versionCode = 21
+        versionName = "1.1.15"
     }
 
     signingConfigs {
