@@ -13,6 +13,35 @@ import (
 // Store 云服务存储句柄。
 type Store struct {
 	db *sql.DB
+	// 任务等待策略(配置化, env AW_TASK_WAIT_HOURS / AW_TASK_RETRY_MIN 注入):
+	// queued/failed 自创建起在 wait 内可(重)认领, 超时取消标失败; failed 重领需距
+	// 上次更新 ≥ retry(防确定性失败热循环烧卡)。零值=默认 24h/10min。
+	taskWait  time.Duration
+	taskRetry time.Duration
+}
+
+// SetTaskWait 注入任务等待策略(启动时一次; 0/负值保留现值)。
+func (s *Store) SetTaskWait(wait, retry time.Duration) {
+	if wait > 0 {
+		s.taskWait = wait
+	}
+	if retry > 0 {
+		s.taskRetry = retry
+	}
+}
+
+func (s *Store) waitDur() time.Duration {
+	if s.taskWait > 0 {
+		return s.taskWait
+	}
+	return 24 * time.Hour
+}
+
+func (s *Store) retryDur() time.Duration {
+	if s.taskRetry > 0 {
+		return s.taskRetry
+	}
+	return 10 * time.Minute
 }
 
 // Open 打开(并初始化)数据库。
@@ -86,6 +115,8 @@ var migrations = []migration{
 	{12, m012ArchiveRecipe},
 	{13, m013FailedPregen},
 	{14, m014DeviceManufacturer},
+	{15, m015AgentState},
+	{16, m016SchedState},
 }
 
 // m001BaselineSchema 基线表结构(全部 IF NOT EXISTS, 对新库建表/对旧库无操作)。
@@ -792,8 +823,13 @@ FROM jobs WHERE job_id=?`, id)
 
 // NextQueuedJob 取下一个可执行任务: 优先 normal; idleOK 时才取 idle。
 func (s *Store) NextQueuedJob(idleOK bool) (*Job, error) {
+	ttlCut := time.Now().Add(-s.waitDur()).Format(timeFmt)
+	retryCut := time.Now().Add(-s.retryDur()).Format(timeFmt)
+	// 可认领窗口(负责人 2026-11-17): queued 未超时, 或 failed 未超时且过重领冷却——
+	// 失败任务一直等领取, 直到整体等待超时才取消; FIFO 按 created_at。
+	cond := `((status='queued' AND created_at>=?) OR (status='failed' AND created_at>=? AND updated_at<=?))`
 	row := s.db.QueryRow(`SELECT job_id, user_id, kind, priority, status, positive, negative, COALESCE(combo,''), width, height, seed, workflow_id
-FROM jobs WHERE status='queued' AND priority='normal' ORDER BY created_at LIMIT 1`)
+FROM jobs WHERE `+cond+` AND priority='normal' ORDER BY created_at LIMIT 1`, ttlCut, ttlCut, retryCut)
 	j, err := scanQueued(row)
 	if err == nil && j != nil {
 		return j, nil
@@ -805,7 +841,7 @@ FROM jobs WHERE status='queued' AND priority='normal' ORDER BY created_at LIMIT 
 		return nil, nil
 	}
 	row = s.db.QueryRow(`SELECT job_id, user_id, kind, priority, status, positive, negative, COALESCE(combo,''), width, height, seed, workflow_id
-FROM jobs WHERE status='queued' AND priority='idle' ORDER BY created_at LIMIT 1`)
+FROM jobs WHERE `+cond+` AND priority='idle' ORDER BY created_at LIMIT 1`, ttlCut, ttlCut, retryCut)
 	j, err = scanQueued(row)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -1093,6 +1129,7 @@ func m0010JobRender(db *sql.DB) error {
 
 // ClaimNextJob 认领下一个待渲染任务(S3: 出图机代理渲染)。
 // normal 优先, 空了才给 idle(空闲预生成); 条件更新置 running 防重复认领。
+// 可认领=queued 或过冷却的 failed(见 NextQueuedJob 窗口), 故更新守卫含 failed。
 func (s *Store) ClaimNextJob() (*Job, error) {
 	for i := 0; i < 3; i++ {
 		for _, idleOK := range []bool{false, true} {
@@ -1103,7 +1140,7 @@ func (s *Store) ClaimNextJob() (*Job, error) {
 			if job == nil {
 				continue
 			}
-			res, err := s.db.Exec(`UPDATE jobs SET status='running', updated_at=? WHERE job_id=? AND status='queued'`,
+			res, err := s.db.Exec(`UPDATE jobs SET status='running', updated_at=? WHERE job_id=? AND status IN ('queued','failed')`,
 				time.Now().Format(timeFmt), job.JobID)
 			if err != nil {
 				return nil, err
@@ -1114,6 +1151,22 @@ func (s *Store) ClaimNextJob() (*Job, error) {
 		}
 	}
 	return nil, nil
+}
+
+// CancelTimedOutJobs 等待超时取消: queued/failed 超过 wait 未完成 → 标失败(终态原因=超时,
+// 客户端可见; 且 created_at 已过窗, 不会再被认领)。queue 周期调用。
+// error<>msg 守卫防重入: 已按本原因取消的 failed 行不再命中(否则每 tick 重复取消刷日志)。
+func (s *Store) CancelTimedOutJobs() (int64, error) {
+	h := int(s.waitDur().Hours())
+	msg := fmt.Sprintf("等待超过%d小时未完成, 已取消", h)
+	cut := time.Now().Add(-s.waitDur()).Format(timeFmt)
+	res, err := s.db.Exec(`UPDATE jobs SET status='failed', error=?, updated_at=?
+WHERE status IN ('queued','failed') AND created_at < ? AND (error IS NULL OR error <> ?)`,
+		msg, time.Now().Format(timeFmt), cut, msg)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 // FailStaleRunning 代理卡死回收: 认领后超时未回报 → 明确失败(出图机离线或渲染超时),
@@ -1205,6 +1258,79 @@ func m014DeviceManufacturer(db *sql.DB) error {
 	}
 	_, err := db.Exec(`ALTER TABLE devices ADD COLUMN manufacturer TEXT NOT NULL DEFAULT ''`)
 	return err
+}
+
+// m015AgentState 出图机心跳持久化(P3 面板/调度分离): 心跳本在服务进程内存(agentSeen),
+// 面板进程拆出后看板 KPI 无从读取——落单行表, 面板回读; 服务进程重启后也仍可见最近心跳。
+func m015AgentState(db *sql.DB) error {
+	_, err := db.Exec(`CREATE TABLE IF NOT EXISTS agent_state (
+  id         INTEGER PRIMARY KEY CHECK (id = 1),
+  last_seen  INTEGER NOT NULL,
+  version    TEXT NOT NULL DEFAULT ''
+)`)
+	return err
+}
+
+// TouchAgent 心跳落库(幂等单行; version 空=仅刷时间, 保留原版本号)。
+func (s *Store) TouchAgent(lastSeen int64, version string) error {
+	_, err := s.db.Exec(`INSERT INTO agent_state(id, last_seen, version) VALUES(1, ?, ?)
+ON CONFLICT(id) DO UPDATE SET last_seen=excluded.last_seen,
+  version=CASE WHEN excluded.version<>'' THEN excluded.version ELSE agent_state.version END`,
+		lastSeen, version)
+	return err
+}
+
+// AgentState 读心跳(面板进程看板用); ok=false 表示从未上报。
+func (s *Store) AgentState() (lastSeen int64, version string, ok bool) {
+	err := s.db.QueryRow(`SELECT last_seen, version FROM agent_state WHERE id=1`).Scan(&lastSeen, &version)
+	return lastSeen, version, err == nil
+}
+
+// m016SchedState 调度心跳(P3 拆分后面板跨进程看队列状态): cloud 进程 queue 每 tick 落库,
+// 面板回读判"正常/停滞"——服务进程没跑时心跳停走, 看板立刻可见。
+func m016SchedState(db *sql.DB) error {
+	_, err := db.Exec(`CREATE TABLE IF NOT EXISTS sched_state (
+  id        INTEGER PRIMARY KEY CHECK (id = 1),
+  last_tick INTEGER NOT NULL
+)`)
+	return err
+}
+
+// TouchSched 调度心跳落库(幂等单行)。
+func (s *Store) TouchSched(t int64) error {
+	_, err := s.db.Exec(`INSERT INTO sched_state(id, last_tick) VALUES(1, ?)
+ON CONFLICT(id) DO UPDATE SET last_tick=excluded.last_tick`, t)
+	return err
+}
+
+// SchedTick 读调度心跳; ok=false 表示从未跳动。
+func (s *Store) SchedTick() (int64, bool) {
+	var t int64
+	err := s.db.QueryRow(`SELECT last_tick FROM sched_state WHERE id=1`).Scan(&t)
+	return t, err == nil
+}
+
+// JobCounts 队列即时计数(待领/渲染中), 面板系统页用。
+func (s *Store) JobCounts() (queued, running int64, err error) {
+	rows, err := s.db.Query(`SELECT status, COUNT(*) FROM jobs WHERE status IN ('queued','running') GROUP BY status`)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var st string
+		var n int64
+		if err := rows.Scan(&st, &n); err != nil {
+			return 0, 0, err
+		}
+		switch st {
+		case "queued":
+			queued = n
+		case "running":
+			running = n
+		}
+	}
+	return queued, running, rows.Err()
 }
 
 // m013FailedPregen 清理失败任务的预生成行: CountPregenPending 把 ready=0 都算在途,

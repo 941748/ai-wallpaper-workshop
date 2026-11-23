@@ -55,6 +55,7 @@ func (a *API) handleGenerate(w http.ResponseWriter, r *http.Request) {
 	}
 	a.logf("出图任务 user=%s job=%s 物理%dx%d wf=%s", u.UserID, jobID, p.Width, p.Height, wf.ID)
 	writeOK(w, map[string]string{"job_id": jobID})
+	a.notifyNewJob() // SSE 门铃: 唤醒出图机即时领取
 }
 
 func (a *API) handleJob(w http.ResponseWriter, r *http.Request) {
@@ -291,6 +292,13 @@ func (a *API) handlePregenSubmit(w http.ResponseWriter, r *http.Request) {
 		quotaFail(w)
 		return
 	}
+	// 缓存上限(2026-11-17: 每用户云池 ready+在途 ≤1): 已满返回 409, 客户端下轮先提货现成图
+	ready, _ := a.st.CountPregenReady(u.UserID, req.ProfileVersion)
+	pending, _ := a.st.CountPregenPending(u.UserID)
+	if ready+pending >= proactiveReadyTarget {
+		writeFail(w, http.StatusConflict, "预生成库存已满")
+		return
+	}
 	a.saveProfileSnapshot(u.UserID, req)
 	jobID := a.submitPregenOrder(u, req)
 	if jobID == "" {
@@ -366,6 +374,13 @@ func (a *API) saveProfileSnapshot(userID string, req nextReq) {
 // submitPregenOrder 预生成下单公共路径(配额计数+LLM 规划+idle 排队+登记), 返回 job_id(空=失败)。
 // 客户端主动补池与云端空闲主动预生成共用, 保证两者语义与配额记账一致。
 func (a *API) submitPregenOrder(u *store.User, req nextReq) string {
+	// 缓存上限兜底(每用户 ready+在途 ≤ proactiveReadyTarget): 满则不下单、不烧配额;
+	// handlePregenSubmit 已有 409 预检, 此处为直调方(如主动预生成)兜底。
+	ready, _ := a.st.CountPregenReady(u.UserID, req.ProfileVersion)
+	pending, _ := a.st.CountPregenPending(u.UserID)
+	if ready+pending >= proactiveReadyTarget {
+		return ""
+	}
 	_ = a.st.BumpUsage(u.UserID, "llm")
 	_ = a.st.BumpUsage(u.UserID, "gen")
 
@@ -396,6 +411,7 @@ func (a *API) submitPregenOrder(u *store.User, req nextReq) string {
 		Seed: dec.Seed, WorkflowID: dec.WorkflowID, Width: dec.Width, Height: dec.Height,
 	})
 	a.logf("预生成下单 user=%s job=%s pv=%d", u.UserID, jobID, req.ProfileVersion)
+	a.notifyNewJob() // SSE 门铃: 预生成单同样即时唤醒出图机
 	return jobID
 }
 

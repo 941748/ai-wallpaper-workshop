@@ -32,7 +32,7 @@ func (q *queue) Run(ctx context.Context) {
 }
 
 func (q *queue) tick(ctx context.Context) {
-	// 代理卡死回收: 认领后 10 分钟未回报(进程死亡/断网) → 明确失败
+	// 代理卡死回收: 认领后 10 分钟未回报(进程死亡/断网) → 明确失败(失败后进入可重领窗口)
 	if n, err := q.st.FailStaleRunning(time.Now().Add(-10 * time.Minute)); err != nil {
 		q.logf("卡死任务回收失败: %v", err)
 	} else if n > 0 {
@@ -40,6 +40,20 @@ func (q *queue) tick(ctx context.Context) {
 		if m, err := q.st.DropPregensForFailed(); err == nil && m > 0 {
 			q.logf("清理失败任务残留预生成行: %d", m)
 		}
+	}
+	// 等待超时取消(负责人 2026-11-17, 默认 24h 可配): queued/failed 超窗 → 终态失败,
+	// 不再认领; 顺带清这些任务的预生成订单, 防 pending 虚增压制主动补池(m013 教训)。
+	if n, err := q.st.CancelTimedOutJobs(); err != nil {
+		q.logf("任务等待超时取消失败: %v", err)
+	} else if n > 0 {
+		q.logf("任务等待超时, %d 个已取消(未在时限内完成)", n)
+		if m, err := q.st.DropPregensForFailed(); err == nil && m > 0 {
+			q.logf("清理超时任务残留预生成行: %d", m)
+		}
+	}
+	// 调度心跳(m016): 面板系统页跨进程回读——服务进程停摆时心跳停走, 看板立即可见
+	if err := q.st.TouchSched(time.Now().Unix()); err != nil {
+		q.logf("调度心跳落库失败: %v", err)
 	}
 	// 空闲周期主动预生成(为近24h活跃用户保持 ready 库存; 每分钟至多一次)
 	if time.Since(q.lastIdle) > time.Minute {

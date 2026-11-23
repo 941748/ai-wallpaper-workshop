@@ -2,9 +2,57 @@ package main
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
+
+// TestAdminPanelProxy P3 面板/调度分离: cloud 侧管理路由反代面板进程(200);
+// 面板下线→503, 且服务面路由不受累(面板重启=全站重启问题的验收测试)。
+func TestAdminPanelProxy(t *testing.T) {
+	ts := newTestServer(t, "", false)
+	ts.api.adminToken = "adm-test"
+
+	// 面板进程: 独立 mux 只挂管理路由
+	panel := httptest.NewServer(ts.api.PanelRoutes())
+
+	// cloud 侧: 新建 API 指向面板(不拷贝原 struct, 避免 atomic 字段触发 vet copylocks)
+	capi := &API{st: ts.api.st, dataDir: ts.api.dataDir, adminToken: "adm-test",
+		version: "test", logf: func(string, ...any) {},
+		genHour: 12, genDay: 60, llmHour: 16, llmDay: 90, androidGenDay: 12}
+	capi.panelAddr = strings.TrimPrefix(panel.URL, "http://")
+	srv := httptest.NewServer(capi.Routes())
+	defer srv.Close()
+
+	r, err := http.Get(srv.URL + "/admin?token=adm-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Body.Close()
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("经反代的 admin 应200: %d", r.StatusCode)
+	}
+
+	panel.Close() // 面板进程下线
+	r2, err := http.Get(srv.URL + "/admin?token=adm-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r2.Body.Close()
+	if r2.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("面板下线应503: %d", r2.StatusCode)
+	}
+
+	// 服务面不受面板下线牵连
+	r3, err := http.Get(srv.URL + "/api/v1/health")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r3.Body.Close()
+	if r3.StatusCode != http.StatusOK {
+		t.Fatalf("面板下线时服务面 health 应200: %d", r3.StatusCode)
+	}
+}
 
 // TestAdminOssStatKPI 系统页 OSS 存储 KPI: 未配置显示"—", 配置后走 GetBucketStat。
 func TestAdminOssStatKPI(t *testing.T) {

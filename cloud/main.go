@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"log"
 	"net/http"
 	"os"
@@ -27,6 +28,10 @@ func main() {
 	log.SetFlags(log.LstdFlags)
 	logf := func(format string, args ...any) { log.Printf(format, args...) }
 
+	// P3 面板/调度分离: --panel 只服务管理面板(不跑调度/不服务客户端), 与 cloud 进程故障域隔离
+	panelMode := flag.Bool("panel", false, "面板模式: 仅服务管理面板(与出图调度故障域分离)")
+	flag.Parse()
+
 	dataDir := env("AW_DATA", "./clouddata")
 	for _, sub := range []string{"images", "pregen", "releases"} {
 		if err := os.MkdirAll(filepath.Join(dataDir, sub), 0o755); err != nil {
@@ -40,9 +45,15 @@ func main() {
 	}
 	defer st.Close()
 
-	// 探针机制已退役: 清理存量 probe 任务, 避免残留任务被 worker 排队消费
-	if err := st.PurgeJobsByKind("probe"); err != nil {
-		logf("存量探针任务清理失败: %v", err)
+	// 任务等待策略(配置化, 不硬编码): systemd drop-in task.conf 可调
+	st.SetTaskWait(time.Duration(envInt("AW_TASK_WAIT_HOURS", 24))*time.Hour,
+		time.Duration(envInt("AW_TASK_RETRY_MIN", 10))*time.Minute)
+
+	// 探针机制已退役: 清理存量 probe 任务, 避免残留任务被 worker 排队消费(仅服务进程写)
+	if !*panelMode {
+		if err := st.PurgeJobsByKind("probe"); err != nil {
+			logf("存量探针任务清理失败: %v", err)
+		}
 	}
 
 	reg := LoadRegistry(filepath.Join(dataDir, "workflows.json"))
@@ -62,6 +73,7 @@ func main() {
 		adminToken:    env("AW_ADMIN_TOKEN", ""),
 		version:       serverVersion,
 		logf:          logf,
+		jobNotify:     make(chan struct{}, 1), // SSE 任务唤醒(容量1: 信号合并)
 		genHour:       envInt("AW_QUOTA_GEN_HOUR", 10),
 		genDay:        envInt("AW_QUOTA_GEN_DAY", 40),
 		llmHour:       envInt("AW_QUOTA_LLM_HOUR", 10),
@@ -70,40 +82,55 @@ func main() {
 	}
 	// 空闲主动预生成: 协调器空闲分支周期调用, 为活跃用户保持 ready 库存
 	q.idleHook = api.proactivePregen
-	// S3 切换: 清掉旧协议残留的 oss_pending(明确失败, 客户端重试), 避免僵尸等待
-	if n, err := st.ClearOssPending(); err != nil {
-		logf("oss_pending 迁移清理失败: %v", err)
-	} else if n > 0 {
-		logf("oss_pending 迁移清理: %d 个旧协议任务标失败", n)
+	// S3 切换: 清掉旧协议残留的 oss_pending(明确失败, 客户端重试), 避免僵尸等待(仅服务进程)
+	if !*panelMode {
+		if n, err := st.ClearOssPending(); err != nil {
+			logf("oss_pending 迁移清理失败: %v", err)
+		} else if n > 0 {
+			logf("oss_pending 迁移清理: %d 个旧协议任务标失败", n)
+		}
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// 队列 worker
-	go q.Run(ctx)
-	// 周期维护: 清理旧任务与过期票据
-	go func() {
-		t := time.NewTicker(6 * time.Hour)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				_ = st.PurgeJobs(time.Now().AddDate(0, 0, -7))
+	if !*panelMode {
+		// 面板进程不跑调度: 队列 worker 与周期维护只属于服务进程
+		go q.Run(ctx)
+		// 周期维护: 清理旧任务与过期票据
+		go func() {
+			t := time.NewTicker(6 * time.Hour)
+			defer t.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+					_ = st.PurgeJobs(time.Now().AddDate(0, 0, -7))
+				}
 			}
-		}
-	}()
+		}()
+	}
 
-	addr := env("AW_ADDR", ":8707")
+	var addr string
+	var handler http.Handler
+	modeName := "云服务"
+	if *panelMode {
+		addr = env("AW_PANEL_ADDR", "127.0.0.1:8708")
+		handler = api.PanelRoutes()
+		modeName = "管理面板"
+	} else {
+		addr = env("AW_ADDR", ":8707")
+		api.panelAddr = env("AW_PANEL_ADDR", "127.0.0.1:8708")
+		handler = api.Routes()
+	}
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           api.Routes(),
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {
-		logf("%s 云服务已启动 %s (data=%s)", appNameCN, addr, dataDir)
+		logf("%s %s已启动 %s (data=%s)", appNameCN, modeName, addr, dataDir)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("HTTP 服务失败: %v", err)
 		}

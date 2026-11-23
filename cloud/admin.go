@@ -7,6 +7,8 @@ import (
 	"html/template"
 	"io"
 	"net/http"
+	"net/http/httputil"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -92,10 +94,10 @@ code{color:var(--acc)}
 <h2>用户偏好画像({{len .UserRows}})</h2>
 <p class="note">风格包=画像 packs 字段(空=旧档未设置按权重推断); 五维 Top=画像中未点踩的最高权重标签(并列全显, 最多 5 个); 点踩数=避让清单词条数。按最近出图倒序。</p>
 <div class="scroll"><table>
-<tr><th>user_id</th><th>版本</th><th>注册</th><th>最近出图</th><th>出图数</th><th>风格包</th><th>风格 Top</th><th>题材 Top</th><th>色调 Top</th><th>情绪 Top</th><th>构图 Top</th><th>点踩</th><th>操作</th></tr>
+<tr><th>user_id</th><th>绑定设备</th><th>注册</th><th>最近出图</th><th>出图数</th><th>风格包</th><th>风格 Top</th><th>题材 Top</th><th>色调 Top</th><th>情绪 Top</th><th>构图 Top</th><th>点踩</th><th>操作</th></tr>
 {{range .UserRows}}<tr>
 <td><code>{{.UserID}}</code>{{if .Disabled}} <span class="bad">禁用</span>{{end}}</td>
-<td>{{if .Ver}}{{.Ver}}{{else}}<span class="mut">—</span>{{end}}</td>
+<td>{{.DevN}}</td>
 <td>{{.CreatedAt}}</td><td>{{if .LastAt}}{{.LastAt}}{{else}}<span class="mut">—</span>{{end}}</td>
 <td>{{.PromptCount}}</td><td>{{.PackCN}}</td>
 <td class="top">{{.Style}}</td><td class="top">{{.Subject}}</td><td class="top">{{.Palette}}</td><td class="top">{{.Mood}}</td><td class="top">{{.Comp}}</td>
@@ -127,7 +129,7 @@ code{color:var(--acc)}
 <section id="gn">
 <h2>出图统计</h2>
 <div class="charts">
-<div class="chart"><h3>每日出图按来源(近 30 天)</h3><div class="box" id="cSrc"></div></div>
+<div class="chart"><h3>每日出图按来源(近 30 天: 池缓冲 / 直出)</h3><div class="box" id="cSrc"></div></div>
 <div class="chart"><h3>分辨率 Top10(近 30 天成功)</h3><div class="box" id="cRes"></div></div>
 </div>
 <h2>最近出图记录(20, 提示词完整)</h2>
@@ -148,12 +150,15 @@ code{color:var(--acc)}
 <div class="kpi"><div class="l">预生成池(就绪/总)</div><div class="v">{{.KPregen}}</div></div>
 <div class="kpi"><div class="l">配额(出图 时/天)</div><div class="v" style="font-size:15px">{{.KQuotaG}}</div></div>
 <div class="kpi"><div class="l">出图机代理</div><div class="v" style="font-size:15px">{{.KAgent}}</div></div>
+<div class="kpi"><div class="l">任务调度</div><div class="v" style="font-size:15px">{{.KSched}}</div></div>
 <div class="kpi"><div class="l">配额(LLM 时/天)</div><div class="v" style="font-size:15px">{{.KQuotaL}}</div></div>
 <div class="kpi"><div class="l">OSS 存储</div><div class="v" style="font-size:15px">{{.KOss}}</div></div>
+<div class="kpi"><div class="l">OSS 连通</div><div class="v" style="font-size:15px">{{.KOssLink}}</div></div>
 </div>
 <h2>用量(近 7 天)</h2>
 <div class="charts"><div class="chart"><h3>LLM / 出图 调用次数</h3><div class="box" id="cUsage"></div></div>
-<div class="chart"><h3>客户端版本分布(更新检查上报, 按用户数)</h3><div class="box" id="cVer"></div></div></div>
+<div class="chart"><h3>客户端版本分布 · PC(按设备数)</h3><div class="box" id="cVerPC"></div></div>
+<div class="chart"><h3>客户端版本分布 · 安卓(按设备数)</h3><div class="box" id="cVerAndroid"></div></div></div>
 <h2>设备({{len .Devices}}, 注册/配对上报)</h2>
 <div class="scroll"><table>
 <tr><th>device</th><th>类型</th><th>型号/系统</th><th>应用版本</th><th>屏幕</th><th>user</th><th>时间</th></tr>
@@ -295,7 +300,8 @@ function drawSy() {
       {name:'出图', type:'bar', data:u.gen, barMaxWidth:16}
     ]
   });
-  hbar('cVer', D.clientver || [], ACC[4]);
+  hbar('cVerPC', D.verpc || [], ACC[4]);
+  hbar('cVerAndroid', D.verandroid || [], ACC[4]);
 }
 const TABDRAW = {ov:drawOv, us:function(){}, pf:drawPf, gn:drawGn, sy:drawSy};
 document.querySelectorAll('nav button').forEach(b=>{
@@ -337,7 +343,7 @@ type userTblRow struct {
 	UserID, CreatedAt, LastAt, PackCN   string
 	PromptCount                         int64
 	Style, Subject, Palette, Mood, Comp string
-	Ver                                 string
+	DevN                                int64 // 绑定设备数
 	DislikeN                            int
 	Disabled                            bool
 }
@@ -624,7 +630,7 @@ func (a *API) handleAdmin(w http.ResponseWriter, r *http.Request) {
 			PromptCount: pr.PromptCount, PackCN: packCN(pr.Packs),
 			Style: tops["style"], Subject: tops["subject"], Palette: tops["palette"],
 			Mood: tops["mood"], Comp: tops["composition"],
-			Ver:      pr.ClientVer,
+			DevN:     pr.DevN,
 			DislikeN: disN, Disabled: pr.Disabled,
 		})
 	}
@@ -671,16 +677,23 @@ func (a *API) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		stRows = append(stRows, []any{s.Day, s.PV, s.UV, s.DL, s.ImgDL})
 	}
 
-	// ---- 出图按来源 / 分辨率 / combo ----
-	srcRows, _ := a.st.GenDailyBySource(30)
+	// ---- 出图按通道 / 分辨率 / combo ----
+	// 口径(负责人 2026-11-17): 只分池缓冲(pregen)/出图机直出(gen), 数据=archive 完成量;
+	// 旧 prompt_records.source 的 llm/local 是提示词决策来源, 不再用于此图。
+	srcRows, _ := a.st.GenDailyByKind(30)
+	kindCN := map[string]string{"pregen": "池缓冲", "gen": "直出"}
 	daysSet := map[string]bool{}
 	srcSeen := map[string]map[string]int64{}
 	for _, r := range srcRows {
 		daysSet[r.Day] = true
-		if srcSeen[r.Source] == nil {
-			srcSeen[r.Source] = map[string]int64{}
+		name := kindCN[r.Source]
+		if name == "" {
+			name = r.Source
 		}
-		srcSeen[r.Source][r.Day] = r.Total
+		if srcSeen[name] == nil {
+			srcSeen[name] = map[string]int64{}
+		}
+		srcSeen[name][r.Day] = r.Total
 	}
 	var dayList []string
 	for d := range daysSet {
@@ -735,17 +748,36 @@ func (a *API) handleAdmin(w http.ResponseWriter, r *http.Request) {
 	data["KPregen"] = fmt.Sprintf("%d / %d", pgReady, pgTotal)
 	data["KQuotaG"] = fmt.Sprintf("%d / %d", a.genHour, a.genDay)
 	data["KAgent"] = a.agentStatusText()
+	// 任务调度(m016 心跳): 队列在云服务进程, 面板跨进程回读——停摆即"停滞"
+	qQueued, qRunning, _ := a.st.JobCounts()
+	data["KSched"] = fmt.Sprintf("%s · 待领%d 渲染中%d", a.schedStatusText(), qQueued, qRunning)
 	data["KQuotaL"] = fmt.Sprintf("%d / %d", a.llmHour, a.llmDay)
+	// OSS 连通: 与存储卡共用同一次 GetBucketStat(页面加载即实测一次网络往返)
+	tOss := time.Now()
 	if storage, objects, err := ossBucketStat(); err == nil {
 		data["KOss"] = fmt.Sprintf("%s · %d 个", humanBytes(storage), objects)
+		data["KOssLink"] = fmt.Sprintf("正常 · %dms", time.Since(tOss).Milliseconds())
+	} else if strings.Contains(err.Error(), "未配置") {
+		data["KOss"], data["KOssLink"] = "—", "未配置"
 	} else {
 		data["KOss"] = "—"
+		msg := err.Error()
+		if len(msg) > 26 {
+			msg = msg[:26] + "…"
+		}
+		data["KOssLink"] = "不可达 " + msg
 	}
 
-	verRows, _ := a.st.ClientVerDist()
-	verMap := map[string]int64{}
+	verRows, _ := a.st.DeviceVerDist()
+	verMapPC, verMapAndroid := map[string]int64{}, map[string]int64{}
 	for _, v := range verRows {
-		verMap[v.Ver] = v.N
+		switch v.Type {
+		case "pc":
+			verMapPC[v.Ver] = v.N
+		case "android":
+			verMapAndroid[v.Ver] = v.N
+		}
+		// unknown/tablet 等极少量杂型不入图(m008 已把存量回填 pc, 正常应为 0)
 	}
 
 	// ---- 表格 ----
@@ -798,7 +830,8 @@ func (a *API) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		"likes":      likeOut,
 		"dislikes":   reversePairs(topN(dislikes, 10)),
 		"usage":      map[string]any{"days": uDays, "llm": uLLM, "gen": uGen},
-		"clientver":  reversePairs(topN64(verMap, 20)),
+		"verpc":      reversePairs(topN64(verMapPC, 20)),
+		"verandroid": reversePairs(topN64(verMapAndroid, 20)),
 		"use":        map[string]any{"subject": reversePairs(topN64(useSubj, 10)), "style": reversePairs(topN64(useStyle, 10))},
 	}
 	b, err := json.Marshal(chart)
@@ -811,17 +844,75 @@ func (a *API) handleAdmin(w http.ResponseWriter, r *http.Request) {
 	_ = adminTmpl.Execute(w, data)
 }
 
+// registerAdmin 管理面板 4 条路由: 面板模式(--panel)直连; cloud 模式经 adminViaPanel 反代。
+func (a *API) registerAdmin(mux *http.ServeMux, wrap func(http.HandlerFunc) http.Handler) {
+	mux.Handle("GET /admin", wrap(a.handleAdmin))
+	mux.Handle("POST /api/v1/admin/users/delete", wrap(a.handleAdminDeleteUser))
+	mux.Handle("GET /admin/migrate-oss", wrap(a.handleMigrateOSS))
+	mux.Handle("GET /admin/echarts.min.js", wrap(a.handleEcharts))
+}
+
+// adminViaPanel P3 面板/调度分离: cloud 进程把管理路由反代到面板进程(默认 127.0.0.1:8708),
+// 面板重启只影响 /admin, 服务面零波及; panelAddr 为空(测试/单进程开发)时直连本地 handler。
+func (a *API) adminViaPanel() func(http.HandlerFunc) http.Handler {
+	if a.panelAddr == "" {
+		return func(h http.HandlerFunc) http.Handler { return h }
+	}
+	target, err := url.Parse("http://" + a.panelAddr)
+	if err != nil {
+		a.logf("面板地址无效(%q), 管理路由直连: %v", a.panelAddr, err)
+		return func(h http.HandlerFunc) http.Handler { return h }
+	}
+	rp := httputil.NewSingleHostReverseProxy(target)
+	rp.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		a.logf("面板进程不可达(%s) %s: %v", a.panelAddr, r.URL.Path, err)
+		writeFail(w, http.StatusServiceUnavailable, "面板进程不可达")
+	}
+	return func(http.HandlerFunc) http.Handler { return rp }
+}
+
+// PanelRoutes 面板模式路由(--panel): 仅管理面板; 不含客户端API/agent/官网, 也不跑调度。
+func (a *API) PanelRoutes() http.Handler {
+	mux := http.NewServeMux()
+	a.registerAdmin(mux, func(h http.HandlerFunc) http.Handler { return h })
+	return mux
+}
+
+// schedStatusText 看板用: 调度服务心跳(队列进程每 10s 落库 m016, 面板跨进程回读)。
+func (a *API) schedStatusText() string {
+	ts, ok := a.st.SchedTick()
+	if !ok {
+		return "未见心跳"
+	}
+	d := time.Since(time.Unix(ts, 0))
+	switch {
+	case d < 45*time.Second:
+		return fmt.Sprintf("正常 · %d秒前", int(d.Seconds()))
+	case d < 10*time.Minute:
+		return fmt.Sprintf("偏慢 · %d秒前", int(d.Seconds()))
+	default:
+		return fmt.Sprintf("停滞 · %d分钟前", int(d.Minutes()))
+	}
+}
+
 // agentStatusText 看板用: 出图机代理在线状态(最近一次 claim/rendered 请求时间)。
 func (a *API) agentStatusText() string {
 	ts := a.agentSeen.Load()
+	ver := a.agentVersion()
+	if ts == 0 {
+		// 面板进程(或服务进程刚起未见心跳): 回读持久化副本(m015 agent_state)
+		if dbTS, dbVer, ok := a.st.AgentState(); ok {
+			ts, ver = dbTS, dbVer
+		}
+	}
 	if ts == 0 {
 		return "未连接"
 	}
 	d := time.Since(time.Unix(ts, 0))
 	switch {
 	case d < 2*time.Minute:
-		if v := a.agentVersion(); v != "" {
-			return fmt.Sprintf("在线 · v%s · %d秒前", v, int(d.Seconds()))
+		if ver != "" {
+			return fmt.Sprintf("在线 · v%s · %d秒前", ver, int(d.Seconds()))
 		}
 		return fmt.Sprintf("在线 · %d秒前", int(d.Seconds()))
 	case d < time.Hour:

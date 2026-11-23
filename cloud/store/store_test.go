@@ -1,6 +1,9 @@
 package store
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // TestPregenTableMigrationFromV1 复现线上场景: 旧库 pregen 表(主键 user_id, 无 created_at 列)
 // 打开时应被安全重建为新结构(主键 job_id), 且后续多单写入正常。
@@ -190,5 +193,177 @@ VALUES('h1','u1','2026-01-01T00:00:00Z'),('h1','u1','2026-01-02T00:00:00Z'),('h2
 	}
 	if err := s2.TouchDeviceScreen("ghost", "u1", 1, 1); err != nil {
 		t.Fatalf("未登记设备 touch 不应报错: %v", err)
+	}
+}
+
+// TestAgentState m015 心跳单行读写: 空版本只刷时间、保留原版本(面板看板 KPI 数据源)。
+func TestAgentState(t *testing.T) {
+	s, err := Open(t.TempDir() + "/a.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, _, ok := s.AgentState(); ok {
+		t.Fatal("初始应无心跳")
+	}
+	if err := s.TouchAgent(100, "v1.1.0"); err != nil {
+		t.Fatal(err)
+	}
+	ts, ver, ok := s.AgentState()
+	if !ok || ts != 100 || ver != "v1.1.0" {
+		t.Fatalf("got ts=%d ver=%q ok=%v", ts, ver, ok)
+	}
+	if err := s.TouchAgent(200, ""); err != nil {
+		t.Fatal(err)
+	}
+	ts, ver, _ = s.AgentState()
+	if ts != 200 || ver != "v1.1.0" {
+		t.Fatalf("空版本应保留原版本: ts=%d ver=%q", ts, ver)
+	}
+}
+
+// TestTaskWaitPolicy 任务等待策略(2026-11-17): queued/failed 在窗口内持续可认领,
+// failed 须过重领冷却; 超过等待时长统一取消且不再可认领。
+func TestTaskWaitPolicy(t *testing.T) {
+	s, err := Open(t.TempDir() + "/w.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.SetTaskWait(24*time.Hour, 10*time.Minute)
+
+	// a: 超过 24h 的 queued → 不可认领
+	if err := s.CreateJob(Job{JobID: "job-a", UserID: "u1", Kind: "gen", Priority: "normal"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`UPDATE jobs SET created_at=? WHERE job_id='job-a'`,
+		time.Now().Add(-25*time.Hour).Format(timeFmt)); err != nil {
+		t.Fatal(err)
+	}
+	if j, err := s.ClaimNextJob(); err != nil || j != nil {
+		t.Fatalf("超时 queued 不应认领: j=%v err=%v", j, err)
+	}
+
+	// b: 新 queued → 可认领(running)
+	if err := s.CreateJob(Job{JobID: "job-b", UserID: "u1", Kind: "gen", Priority: "normal"}); err != nil {
+		t.Fatal(err)
+	}
+	j, err := s.ClaimNextJob()
+	if err != nil || j == nil || j.JobID != "job-b" {
+		t.Fatalf("新 queued 应可认领: j=%v err=%v", j, err)
+	}
+
+	// b 失败(刚失败) → 冷却内不可重领
+	if err := s.SetJobStatus("job-b", "failed", "boom", ""); err != nil {
+		t.Fatal(err)
+	}
+	if j, err := s.ClaimNextJob(); err != nil || j != nil {
+		t.Fatalf("冷却内 failed 不应重领: j=%v err=%v", j, err)
+	}
+
+	// 过冷却(回拨 updated_at) → 可重领
+	if _, err := s.db.Exec(`UPDATE jobs SET updated_at=? WHERE job_id='job-b'`,
+		time.Now().Add(-15*time.Minute).Format(timeFmt)); err != nil {
+		t.Fatal(err)
+	}
+	j, err = s.ClaimNextJob()
+	if err != nil || j == nil || j.JobID != "job-b" {
+		t.Fatalf("过冷却 failed 应可重领: j=%v err=%v", j, err)
+	}
+
+	// 超时取消: 仅 job-a(created 超窗) 被取消; 取消后 (failed+超窗) 不再可认领
+	n, err := s.CancelTimedOutJobs()
+	if err != nil || n != 1 {
+		t.Fatalf("应恰好取消 1 个(超窗 job-a): n=%d err=%v", n, err)
+	}
+	var st, emsg string
+	if err := s.db.QueryRow(`SELECT status, COALESCE(error,'') FROM jobs WHERE job_id='job-a'`).Scan(&st, &emsg); err != nil {
+		t.Fatal(err)
+	}
+	if st != "failed" || emsg == "" {
+		t.Fatalf("超时取消应标失败带原因: %s %q", st, emsg)
+	}
+	if j, err := s.ClaimNextJob(); err != nil || j != nil {
+		t.Fatalf("取消后不应再认领: j=%v err=%v", j, err)
+	}
+	// 防重入: 第二次 sweep 不再命中(否则每 tick 重复取消刷日志, 真机演练踩过)
+	n, err = s.CancelTimedOutJobs()
+	if err != nil || n != 0 {
+		t.Fatalf("重复 sweep 应为 0: n=%d err=%v", n, err)
+	}
+}
+
+// TestSchedStateAndCounts m016 调度心跳 + 队列即时计数(面板系统页数据源)。
+func TestSchedStateAndCounts(t *testing.T) {
+	s, err := Open(t.TempDir() + "/s.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, ok := s.SchedTick(); ok {
+		t.Fatal("初始应无心跳")
+	}
+	if err := s.TouchSched(100); err != nil {
+		t.Fatal(err)
+	}
+	ts, ok := s.SchedTick()
+	if !ok || ts != 100 {
+		t.Fatalf("心跳读回错: ts=%d ok=%v", ts, ok)
+	}
+	if err := s.TouchSched(200); err != nil {
+		t.Fatal(err)
+	}
+	if ts, _ := s.SchedTick(); ts != 200 {
+		t.Fatalf("心跳应被刷新: %d", ts)
+	}
+	if q, r, err := s.JobCounts(); err != nil || q != 0 || r != 0 {
+		t.Fatalf("空表计数应为0: q=%d r=%d err=%v", q, r, err)
+	}
+	if err := s.CreateJob(Job{JobID: "c1", UserID: "u", Kind: "gen", Priority: "normal"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateJob(Job{JobID: "c2", UserID: "u", Kind: "gen", Priority: "normal"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetJobStatus("c2", "running", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if q, r, err := s.JobCounts(); err != nil || q != 1 || r != 1 {
+		t.Fatalf("计数错: q=%d r=%d err=%v", q, r, err)
+	}
+}
+
+// TestGenDailyByKind 按出图通道统计(池缓冲/直出): 只取窗口内 archive 完成量, kind 原样返回。
+func TestGenDailyByKind(t *testing.T) {
+	s, err := Open(t.TempDir() + "/k.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	today := time.Now().Format(timeFmt)
+	old := time.Now().AddDate(0, 0, -40).Format(timeFmt)
+	for _, r := range []struct{ id, kind, at string }{
+		{"k-gen", "gen", today},
+		{"k-pg", "pregen", today},
+		{"k-old", "gen", old}, // 超 30 天窗口, 应被排除
+	} {
+		if _, err := s.db.Exec(`INSERT INTO archive(job_id,user_id,kind,created_at) VALUES(?,?,?,?)`,
+			r.id, "u1", r.kind, r.at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := s.GenDailyByKind(30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int64{}
+	for _, r := range rows {
+		got[r.Source] += r.Total
+	}
+	if got["gen"] != 1 || got["pregen"] != 1 {
+		t.Fatalf("窗口内应各1条: gen=%d pregen=%d (rows=%v)", got["gen"], got["pregen"], rows)
+	}
+	if len(rows) > 2 {
+		t.Fatalf("超窗行不应出现: %v", rows)
 	}
 }

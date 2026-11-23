@@ -250,6 +250,7 @@ type UserPrefRow struct {
 	Packs        string // JSON []string, ""=旧档未设置, "[]"=显式清空
 	Disliked     string // JSON []string
 	ClientVer    string // 最近上报的客户端版本, ""=尚未上报
+	DevN         int64  // 绑定设备数(devices 表, 面板用户列)
 }
 
 // AdminUserPrefRows 全部用户 LEFT JOIN 画像快照 + 出图数/最近出图(最近出图倒序, 无出图按注册倒序)。
@@ -257,7 +258,8 @@ func (s *Store) AdminUserPrefRows() ([]UserPrefRow, error) {
 	rows, err := s.db.Query(`SELECT u.user_id, u.created_at, u.disabled,
   COALESCE((SELECT COUNT(*) FROM prompt_records p WHERE p.user_id = u.user_id), 0),
   COALESCE((SELECT MAX(at) FROM prompt_records p WHERE p.user_id = u.user_id), '') AS last_at,
-  COALESCE(pr.profile, ''), COALESCE(pr.packs, ''), COALESCE(pr.disliked, ''), u.client_ver
+  COALESCE(pr.profile, ''), COALESCE(pr.packs, ''), COALESCE(pr.disliked, ''), u.client_ver,
+  COALESCE((SELECT COUNT(*) FROM devices d WHERE d.user_id = u.user_id), 0) AS dev_n
 FROM users u LEFT JOIN user_profiles pr ON pr.user_id = u.user_id
 ORDER BY last_at DESC, u.created_at DESC`)
 	if err != nil {
@@ -269,7 +271,7 @@ ORDER BY last_at DESC, u.created_at DESC`)
 		var r UserPrefRow
 		var disabled int
 		if err := rows.Scan(&r.UserID, &r.CreatedAt, &disabled, &r.PromptCount,
-			&r.LastPromptAt, &r.Profile, &r.Packs, &r.Disliked, &r.ClientVer); err != nil {
+			&r.LastPromptAt, &r.Profile, &r.Packs, &r.Disliked, &r.ClientVer, &r.DevN); err != nil {
 			return nil, err
 		}
 		r.Disabled = disabled != 0
@@ -345,25 +347,26 @@ func (s *Store) AdminDeleteUser(userID string, force bool) (deleted, needForce b
 	return true, false, nil
 }
 
-// ClientVerRow 客户端版本分布行。
-type ClientVerRow struct {
-	Ver    string
-	N      int64
-	LastAt string
+// DeviceVerRow 设备版本分布行(按设备类型拆分)。
+type DeviceVerRow struct {
+	Type string // pc | android | 其他原样
+	Ver  string // devices.app_version, 空归"未上报"
+	N    int64
 }
 
-// ClientVerDist 各客户端版本的用户数与最近上报时间。
-func (s *Store) ClientVerDist() ([]ClientVerRow, error) {
-	rows, err := s.db.Query(`SELECT client_ver, COUNT(*), COALESCE(MAX(client_ver_at),'')
-FROM users WHERE client_ver <> '' GROUP BY client_ver`)
+// DeviceVerDist 各设备类型的应用版本设备数(设备页同源上报, 比 users.client_ver 全面)。
+func (s *Store) DeviceVerDist() ([]DeviceVerRow, error) {
+	rows, err := s.db.Query(`SELECT COALESCE(NULLIF(device_type,''),'unknown'),
+  COALESCE(NULLIF(app_version,''),'未上报'), COUNT(*)
+FROM devices GROUP BY 1, 2 ORDER BY 1, 2`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []ClientVerRow
+	var out []DeviceVerRow
 	for rows.Next() {
-		var r ClientVerRow
-		if err := rows.Scan(&r.Ver, &r.N, &r.LastAt); err != nil {
+		var r DeviceVerRow
+		if err := rows.Scan(&r.Type, &r.Ver, &r.N); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -371,20 +374,20 @@ FROM users WHERE client_ver <> '' GROUP BY client_ver`)
 	return out, rows.Err()
 }
 
-// GenSourceRow 某日某来源的出图行。
+// GenSourceRow 某日某出图通道的完成量行(Source 存 archive.kind: pregen=池缓冲, gen=直出)。
 type GenSourceRow struct {
-	Day     string
-	Source  string
-	Total   int64
-	Success int64
+	Day    string
+	Source string
+	Total  int64
 }
 
-// GenDailyBySource 近 n 天按天×来源出图统计(日期升序; 空来源归 unknown)。
-func (s *Store) GenDailyBySource(n int) ([]GenSourceRow, error) {
+// GenDailyByKind 近 n 天按天×出图通道的完成量(archive 永久保留; 负责人 2026-11-17 口径:
+// 只分池缓冲/直出——旧 prompt_records.source 的 llm/local 是"提示词决策来源", local=LLM
+// 失败回退的本地引擎, 与出图通道是两回事, 看板不再用它)。
+func (s *Store) GenDailyByKind(n int) ([]GenSourceRow, error) {
 	since := time.Now().AddDate(0, 0, -n).Format(timeFmt)
-	rows, err := s.db.Query(`SELECT substr(at,1,10) AS d, COALESCE(NULLIF(source,''),'unknown') AS src,
-  COUNT(*), COALESCE(SUM(success),0)
-FROM prompt_records WHERE at >= ? GROUP BY d, src ORDER BY d`, since)
+	rows, err := s.db.Query(`SELECT substr(created_at,1,10) AS d, kind, COUNT(*)
+FROM archive WHERE created_at >= ? GROUP BY d, kind ORDER BY d`, since)
 	if err != nil {
 		return nil, err
 	}
@@ -392,7 +395,7 @@ FROM prompt_records WHERE at >= ? GROUP BY d, src ORDER BY d`, since)
 	var out []GenSourceRow
 	for rows.Next() {
 		var r GenSourceRow
-		if err := rows.Scan(&r.Day, &r.Source, &r.Total, &r.Success); err != nil {
+		if err := rows.Scan(&r.Day, &r.Source, &r.Total); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
