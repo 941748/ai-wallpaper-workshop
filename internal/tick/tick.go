@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -258,20 +259,28 @@ func RunOnce(ctx context.Context, env Env) error {
 
 	// ---------- 云端(唯一出图模式; 不可达也不终止: 本地备用池仍可换图) ----------
 	var (
-		cc      *cloud.Client
-		cloudOK bool
-		be      backend.ImageBackend
+		cc                *cloud.Client
+		cloudOK           bool
+		cloudUnreachable  bool // Health 探测失败(网络不可达) → 结果文案用"迷路"提示, 区别于配额用尽
+		be                backend.ImageBackend
 	)
 	{
 		device, _ := os.Hostname()
 		cc = cloud.New(cfg.CloudURL, cfg.UserID, cfg.Token, device)
-		if h, err := cc.Health(ctx); err != nil {
+		// 预检 8s 硬顶(2026-11-17 禁止无限读秒的第一道闸): 探不通立即走离线路径/文案B, 不挂起
+		hctx, cancelH := context.WithTimeout(ctx, 8*time.Second)
+		h, err := cc.Health(hctx)
+		cancelH()
+		if err != nil {
+			cloudUnreachable = true
 			st.Log("tick: 云端不可达(%v), 仅使用本地备用池", err)
 		} else if !h.QuotaOK {
 			st.Log("tick: 云端配额用尽, 仅使用本地备用池")
 		} else {
 			cloudOK = true
-			cc.FlushQueue(ctx, env.Dir) // 尽力补传历史离线记录
+			fqCtx, cancelFQ := context.WithTimeout(ctx, 10*time.Second)
+			cc.FlushQueue(fqCtx, env.Dir) // 尽力补传历史离线记录(超时即弃, 不阻塞换图)
+			cancelFQ()
 			cb := &cloud.Backend{C: cc}
 			if env.Force {
 				// 手动换图: 阶段落盘供设置页进度提示(render/down 由 Wait 回调)
@@ -279,7 +288,10 @@ func RunOnce(ctx context.Context, env Env) error {
 			}
 			be = cb
 			// 双端同步(下行): 服务端画像更新(如安卓点选编辑) → 备份本地后拉取替换
-			if remote, err := cc.GetProfile(ctx); err == nil {
+			gpCtx, cancelGP := context.WithTimeout(ctx, 10*time.Second)
+			remote, err := cc.GetProfile(gpCtx)
+			cancelGP()
+			if err == nil {
 				if np, ok := pullRemoteProfile(env.Dir, cfg, remote); ok {
 					profile = np
 					st.Log("tick: 拉取服务端新画像 pv=%d, 本地已同步(旧档备份 profile.json.bak)", cfg.ProfileVer)
@@ -291,7 +303,10 @@ func RunOnce(ctx context.Context, env Env) error {
 	// ---------- 运营策略同步(失败沿用本地缓存/内置默认) ----------
 	pol := policy.Load(env.Dir)
 	if cloudOK {
-		if p, err := cc.Policy(ctx); err != nil {
+		polCtx, cancelPol := context.WithTimeout(ctx, 10*time.Second)
+		p, err := cc.Policy(polCtx)
+		cancelPol()
+		if err != nil {
 			st.Log("tick: 策略同步失败(%v), 沿用缓存", err)
 		} else if p != nil {
 			pol = p.Normalize()
@@ -333,14 +348,13 @@ func RunOnce(ctx context.Context, env Env) error {
 		duration int64
 	)
 	genW, genH = chooseGenSize(sw, sh)
-	if env.Force {
-		WriteProgress(env.Dir, "plan") // 手动换图第一阶段: 规划提示词
-	}
+	// 手动换图进度按实际取图路径分段(2026-11-17 池优先拍板): 池命中只写 apply(跳过规划/渲染文案),
+	// 现场出图才从 plan 起步——原先无条件先写 plan 会让池秒换也显示"规划中"。
 
 	// 本地备用池优先(换风格轮除外): 已生成未使用, 断网可换。
-	// 手动"立即换一张"(force)在云端可用时跳过备用池: 每次现场规划出图,
-	// 与安卓端换一张逻辑一致(进度提示才有意义); 云端不可达仍回退备用池。
-	if changeOK && !forceShake && !(env.Force && cloudOK) {
+	// 池优先三级(2026-11-17 负责人拍板, 推翻"手动换一张跳过池"旧决策):
+	// ①本地池(秒换) → ②云池 ready 直拉 → ③都没有才现场出图; 换风格轮(forceShake)始终现场出图。
+	if changeOK && !forceShake {
 		// 先清掉旧画像版本的池图: CleanVersion 原本在补池阶段(取图之后), 拦不住这条路;
 		// 不清则"保存偏好→立即换一张"会取到旧偏好时代的成品, 看起来像没生效。
 		if n := pool.CleanVersion(env.Dir, cfg.ProfileVer); n > 0 {
@@ -358,10 +372,49 @@ func RunOnce(ctx context.Context, env Env) error {
 		}
 	}
 
+	// 池优先二级: 云池 ready 直拉(秒提, 跳过现场规划/渲染; 提货即归档进云端历史)
+	if changeOK && imgData == nil && cloudOK && !forceShake {
+		info, err := cc.PregenFetch(ctx, cfg.ProfileVer, "")
+		if err == nil && info != nil && info.Ready {
+			if img, err := cc.PregenImage(ctx, info.JobID); err == nil && len(img) > 0 && desktop.Inspect(img) == nil {
+				imgData = img
+				source = "pool" // 与本地池同口径: 预生成现成图(出图按来源统计=池缓冲)
+				jobID = info.JobID
+				wfID = info.WorkflowID
+				spec = prompt.Spec{Combo: info.Combo, Positive: info.Positive, Negative: info.Negative, Seed: info.Seed}
+				if info.Width > 0 {
+					genW, genH = info.Width, info.Height
+				}
+				st.Log("tick: 云池直拉 ready job=%s", info.JobID)
+				// 对账: 该在途单已被直拉提走 → 从本地 pendings 移除, 否则补池永远卡"等这单"
+				if ps := pool.LoadPendings(env.Dir); len(ps) > 0 {
+					kept := make([]pool.Pending, 0, len(ps))
+					removed := false
+					for _, p := range ps {
+						if p.JobID != "" && p.JobID == info.JobID {
+							removed = true
+							continue
+						}
+						kept = append(kept, p)
+					}
+					if removed {
+						_ = pool.SavePendings(env.Dir, kept)
+					}
+				}
+			} else if err != nil {
+				st.Log("tick: 云池提货失败(%v), 回落现场出图", err)
+			}
+		}
+	}
+
 	if changeOK && imgData == nil && be != nil {
+		if env.Force {
+			WriteProgress(env.Dir, "plan") // 现场出图才有规划阶段(池命中路径不经过此处, 天然跳过)
+		}
 		// 提示词: 云端 LLM 优先, 失败回退本地引擎
 		if cloudOK {
-			nr, err := cc.NextPrompt(ctx, cloud.NextReq{
+			nCtx, cancelN := context.WithTimeout(ctx, 30*time.Second) // 规划硬顶(线上 p95≈13s, 超时回本地引擎)
+			nr, err := cc.NextPrompt(nCtx, cloud.NextReq{
 				ProfileVersion: cfg.ProfileVer,
 				Profile:        profile.Weights,
 				Disliked:       profile.Disliked,
@@ -374,6 +427,7 @@ func RunOnce(ctx context.Context, env Env) error {
 				ForceShake:     forceShake,
 				DisableContext: cfg.DisableContext,
 			})
+			cancelN()
 			if err == nil && nr.Positive != "" {
 				spec = prompt.Spec{
 					Combo: nr.Combo, Positive: nr.Positive, Negative: nr.Negative,
@@ -406,7 +460,11 @@ func RunOnce(ctx context.Context, env Env) error {
 		img, jid, err := generateWithRetry(ctx, be, params)
 		duration = env.Now().Sub(start).Milliseconds()
 		if err != nil {
-			out.Detail = fmt.Sprintf("出图失败: %v", err)
+			if isNetworkErr(err) {
+				out.Detail = cloudLostText // 网络链路类: 委婉文案+指向重试(负责人定稿B)
+			} else {
+				out.Detail = fmt.Sprintf("出图失败: %v", err)
+			}
 			st.Log("tick: 出图失败: %v, 保留当前壁纸", err)
 			reportPrompt(env, cc, cfg, spec, genW, genH, wfID, source, duration, false)
 		} else {
@@ -415,7 +473,11 @@ func RunOnce(ctx context.Context, env Env) error {
 		}
 	}
 	if changeOK && imgData == nil && out.Detail == "" {
-		out.Detail = "暂无可用图源(云端不可达且备用池空)"
+		if cloudUnreachable {
+			out.Detail = cloudLostText // 预检即不可达: 立即提示, 不进任何进度文案
+		} else {
+			out.Detail = "暂无可用图源(云端不可达且备用池空)"
+		}
 	}
 
 	// ---------- 适配 + 换壁纸 ----------
@@ -549,10 +611,16 @@ func localSpec(profile *config.Profile, history []prompt.HistoryEntry, now time.
 func generateWithRetry(ctx context.Context, be backend.ImageBackend, params backend.GenParams) ([]byte, string, error) {
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
-		id, err := be.Submit(ctx, params)
+		// 阶段超时(2026-11-17 禁止无限读秒): 提交 15s; 渲染等待 12min(>服务端10min卡死回收,
+		// 超时即明确报错, 而不是挂在轮询上无限读秒)。
+		subCtx, cancelSub := context.WithTimeout(ctx, 15*time.Second)
+		id, err := be.Submit(subCtx, params)
+		cancelSub()
 		if err == nil {
 			var img []byte
-			img, err = be.Wait(ctx, id)
+			wCtx, cancelWait := context.WithTimeout(ctx, 12*time.Minute)
+			img, err = be.Wait(wCtx, id)
+			cancelWait()
 			if err == nil {
 				if qerr := desktop.Inspect(img); qerr == nil {
 					return img, string(id), nil
@@ -565,6 +633,30 @@ func generateWithRetry(ctx context.Context, be backend.ImageBackend, params back
 		params.Seed++ // 换种子重试
 	}
 	return nil, "", lastErr
+}
+
+// cloudLostText 网络链路类失败的统一文案(负责人 2026-11-17 定稿B: 委婉且指向重试)。
+const cloudLostText = "云端好像迷路了，请检查网络后再试一次"
+
+// isNetworkErr 网络类错误判定(超时/拒绝/RST/断流) → 结果文案换成 cloudLostText。
+func isNetworkErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		return true
+	}
+	s := err.Error()
+	for _, k := range []string{"i/o timeout", "connection refused", "connection reset", "服务端不可达", "EOF", "broken pipe"} {
+		if strings.Contains(s, k) {
+			return true
+		}
+	}
+	return false
 }
 
 func reportPrompt(env Env, cc *cloud.Client, cfg *config.Config, spec prompt.Spec, genW, genH int, wfID, source string, durationMs int64, ok bool) {
