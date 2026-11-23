@@ -4,9 +4,11 @@ import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 
 /**
  * 进程级出图流程状态与执行器。
@@ -43,6 +45,17 @@ object RenderFlow {
         scope.launch {
             _quotaMsg.value = null
             try {
+                // 预检5s硬顶(2026-11-17 禁止无限读秒第一道闸): 不通立即文案B, 不进任何进度
+                val reachable = try {
+                    withTimeout(5_000) { Api.health() }
+                    true
+                } catch (e: Exception) {
+                    false
+                }
+                if (!reachable) {
+                    _state.value = RenderState.Error(CLOUD_LOST)
+                    return@launch
+                }
                 val pending = session.lastJob()
                 val parts = pending.split("|")
                 val now = System.currentTimeMillis()
@@ -74,6 +87,14 @@ object RenderFlow {
                         // 网络抖动查不到 → 保留续传机会, 走原续传流程重试
                     }
                 }
+                // 池优先(无待续传任务时): 云池 ready 秒提, 跳过规划/生成阶段; 池空转现场出图
+                if (resumeId.isEmpty()) {
+                    val pulled = RenderEngine.pullPregenAndSet(ctx, session) { _state.value = it }
+                    if (pulled != null) {
+                        session.setLastJob("")
+                        return@launch
+                    }
+                }
                 val jobId = if (resumeId.isNotEmpty()) {
                     _state.value = RenderState.Rendering(0)
                     resumeId
@@ -85,7 +106,12 @@ object RenderFlow {
                 RenderEngine.finishJob(ctx, session, jobId) { _state.value = it }
                 session.setLastJob("")
             } catch (e: Exception) {
-                val msg = friendlyError(e)
+                // 超时/链路类 → 统一文案B(负责人定稿); 其余走友好化映射
+                val msg = if (e is TimeoutCancellationException || e.message == CLOUD_LOST) {
+                    CLOUD_LOST
+                } else {
+                    friendlyError(e)
+                }
                 _state.value = RenderState.Error(msg)
                 if (msg.contains("没画好") || msg.contains("找不到")) {
                     session.setLastJob("") // 任务本身失败 → 废弃, 下次全新出图

@@ -134,10 +134,12 @@ private fun poolForStage(stage: String): List<String> = when (stage) {
     else -> listOf(stageText(RenderState.Idle))
 }
 
-/** wp-{jobID}.jpg 新命名 → 反查任务ID; 旧时间戳名返回 null(无法关联云端副本)。
- *  P6 起新任务 16 位(8字节), 存量 24 位并存, 两种都认。 */
+/** wp-{jobID}/pg-{jobID}/裸hex 新命名 → 反查任务ID; 旧时间戳名返回 null(无法关联云端副本)。
+ *  P6 起新任务 16 位(8字节), 存量 24 位并存; 云池提货为 pg-{16hex}(2026-11-17 池优先), 都认。 */
 private fun jobIdOf(f: File): String? {
-    val mid = f.name.removePrefix("wp-").removeSuffix(".jpg")
+    var mid = f.name.removeSuffix(".jpg")
+    if (mid.startsWith("wp-")) mid = mid.substring(3)
+    if (mid.startsWith("pg-")) mid = mid.substring(3)
     return mid.takeIf { s -> (s.length == 16 || s.length == 24) && s.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' } }
 }
 

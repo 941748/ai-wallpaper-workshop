@@ -25,9 +25,13 @@ type HistItem struct {
 	Fav   bool   `json:"fav"`   // 本地收藏清单(favs.json); jobId 行另与云端收藏合并(前端)
 }
 
-// isJobIDFile 判定文件名(去扩展)是否为十六进制任务ID(与安卓端 jobIdOf 同规则)。
-// P6 起新任务为 16 位(8字节), 存量 24 位并存, 两种都认。
+// isJobIDFile 判定文件名(去扩展)是否为任务ID(与安卓端 jobIdOf 同规则)。
+// P6 起新任务为 16 位(8字节), 存量 24 位并存; 云池提货落档为 pg-{16hex}(pregen 主键, 2026-11-17 池优先),
+// 前缀剥掉后按裸 hex 校验, 返回值仍用完整原名(收藏/召回去云端要带 pg- 前缀)。
 func isJobIDFile(s string) bool {
+	if strings.HasPrefix(s, "pg-") || strings.HasPrefix(s, "wp-") {
+		s = strings.TrimPrefix(strings.TrimPrefix(s, "pg-"), "wp-")
+	}
 	if len(s) != 16 && len(s) != 24 {
 		return false
 	}

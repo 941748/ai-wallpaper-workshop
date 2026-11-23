@@ -25,7 +25,7 @@ func Default() Policy {
 	return Policy{
 		Version:      0,
 		ActiveBlocks: [][2]string{{"09:00", "12:00"}, {"14:00", "18:00"}, {"20:00", "24:00"}},
-		PoolTarget:   3,
+		PoolTarget:   1, // 2026-11-17 负责人: 本地池与云池各自只缓存一张, 不存太多
 		PauseOptions: []int{8, 24, 48},
 		MaxPause:     48,
 	}

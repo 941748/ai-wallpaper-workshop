@@ -85,7 +85,7 @@ window.initCurrent = function () {
   function startSwapProgress() {
     stopSwapProgress();
     prog = { deckStage: "", deck: [], tick: 0, renderStart: 0, timer: null, off: null };
-    setStage("plan");
+    // 不预设 plan 阶段: 池秒换路径只发 apply(跳过规划文案), 首个 swap-progress 事件再起轮播
     if (window.runtime && window.runtime.EventsOn) {
       prog.off = window.runtime.EventsOn("swap-progress", (p) => p && setStage(p.stage));
     }

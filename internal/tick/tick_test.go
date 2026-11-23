@@ -340,8 +340,8 @@ func TestRunOnceProactivePregenPull(t *testing.T) {
 	if err := RunOnce(context.Background(), te.env(m.srv.URL, m)); err != nil {
 		t.Fatal(err)
 	}
-	if m.proactiveFetches != 3 {
-		t.Fatalf("proactiveFetches=%d want 3 (补满目标)", m.proactiveFetches)
+	if m.proactiveFetches != 4 {
+		t.Fatalf("proactiveFetches=%d want 4 (换图直拉1 + 补池填满目标3)", m.proactiveFetches)
 	}
 	if pool.Count(te.dir) != 3 {
 		t.Fatalf("pool count=%d want 3", pool.Count(te.dir))
@@ -507,9 +507,10 @@ func TestRunOnceForceBypassesGates(t *testing.T) {
 	}
 }
 
-// TestRunOnceForceSkipsPool 手动换图(立即换一张): 云端可用时跳过备用池现场出图
-// (与安卓端一致, 进度提示才有意义), 不等补池等后台维护, 进度阶段落盘到 apply。
-func TestRunOnceForceSkipsPool(t *testing.T) {
+// TestRunOnceForcePoolFirst 手动换图(立即换一张): 池优先三级(2026-11-17 负责人拍板,
+// 推翻旧"云端可用时跳过池"决策)——本地池命中即秒换: 不现场出图、不等补池,
+// 进度直接落 apply(跳过规划/渲染阶段)。
+func TestRunOnceForcePoolFirst(t *testing.T) {
 	m := &mockCloud{pngData: gradientPNG(t, 1344, 768)}
 	m.srv = httptest.NewServer(m.handler())
 	defer m.srv.Close()
@@ -531,11 +532,11 @@ func TestRunOnceForceSkipsPool(t *testing.T) {
 	if !got.Changed || te.wpPath == "" {
 		t.Fatalf("force should change wallpaper: wp=%q got=%+v", te.wpPath, got)
 	}
-	if n := pool.Count(te.dir); n != 1 {
-		t.Fatalf("force with cloud should skip pool, count=%d", n)
+	if n := pool.Count(te.dir); n != 0 {
+		t.Fatalf("force should take pool first(池优先), count=%d", n)
 	}
-	if m.nextCalls == 0 {
-		t.Fatal("force should generate live via cloud")
+	if m.nextCalls != 0 {
+		t.Fatal("force 池命中不应现场出图(nextCalls=0 期望)")
 	}
 	if m.pregenSubmits != 0 || m.proactiveFetches != 0 {
 		t.Fatalf("force should not wait background maintenance: pregen=%d proactive=%d", m.pregenSubmits, m.proactiveFetches)

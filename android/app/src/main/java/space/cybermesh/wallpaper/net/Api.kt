@@ -14,6 +14,9 @@ import java.util.concurrent.TimeUnit
 
 class ApiException(msg: String) : IOException(msg)
 
+/** 网络链路类失败统一文案(负责人 2026-11-17 定稿B: 委婉且指向重试)。 */
+const val CLOUD_LOST = "云端好像迷路了，请检查网络后再试一次"
+
 @Serializable
 data class Envelope<T>(val success: Boolean, val data: T? = null, val error: String? = null)
 
@@ -171,6 +174,21 @@ data class HealthResp(
     @SerialName("server_version") val serverVersion: String = "",
 )
 
+/** 云预生成池单据(池优先秒提用; 与 PC internal/cloud.PregenInfo 同字段)。 */
+@Serializable
+data class PregenInfo(
+    val ready: Boolean = false,
+    @SerialName("profile_version") val profileVersion: Int = 0,
+    @SerialName("job_id") val jobId: String = "",
+    val positive: String = "",
+    val negative: String = "",
+    val combo: Map<String, String> = emptyMap(),
+    val seed: Long = 0,
+    @SerialName("workflow_id") val workflowId: String = "",
+    val width: Int = 0,
+    val height: Int = 0,
+)
+
 @Serializable
 data class AndroidLatestResp(
     val version: String,
@@ -283,6 +301,19 @@ object Api {
     }
 
     suspend fun health(): HealthResp = withIO { call("GET", "/api/v1/health") }
+
+    // ---------- 云预生成池(池优先秒提; 服务端 GET /api/v1/pregen[/image]) ----------
+
+    suspend fun pregenFetch(token: String, profileVersion: Int, jobId: String = ""): PregenInfo = withIO {
+        val jobQ = if (jobId.isNotEmpty()) "&job_id=$jobId" else ""
+        call("GET", "/api/v1/pregen?profile_version=$profileVersion$jobQ", token)
+    }
+
+    /** 提货下载(服务端提走即归档); jobId 为空=取当前版本最早就绪一条。 */
+    suspend fun pregenImage(token: String, jobId: String = ""): ByteArray {
+        val jobQ = if (jobId.isNotEmpty()) "?job_id=$jobId" else ""
+        return download(token, "/api/v1/pregen/image$jobQ")
+    }
 
     suspend fun androidLatest(version: String): AndroidLatestResp = withIO {
         call("GET", "/api/v1/android/latest?version=${URLEncoder.encode(version, "UTF-8")}")

@@ -12,7 +12,9 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Build
 import android.view.WindowManager
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import java.io.File
 
 /** 出图进度状态(供 UI 展示)。 */
@@ -34,7 +36,7 @@ sealed class RenderState {
  */
 object RenderEngine {
 
-    /** 阶段一: 规划并下单, 返回 jobId。 */
+    /** 阶段一: 规划并下单, 返回 jobId(阶段硬顶: 规划30s/下单15s, 超时按网络文案报错, 禁止无限读秒)。 */
     suspend fun startJob(
         ctx: Context,
         session: Session,
@@ -44,28 +46,36 @@ object RenderEngine {
         if (!sess.loggedIn) throw ApiException("未连接云端")
 
         onState(RenderState.Planning)
-        val prof = Api.profile(sess.token)
-        val dm = ctx.resources.displayMetrics
-        val next = Api.next(sess.token, NextReq(
-            profileVersion = prof.profileVersion,
-            profile = prof.profile,
-            disliked = prof.disliked,
-            custom = prof.custom,
-            packs = prof.packs,
-            screenW = dm.widthPixels,
-            screenH = dm.heightPixels,
-            deviceId = sess.deviceId,
-        ))
-        val job = Api.generate(sess.token, GenParams(
-            positive = next.positive,
-            negative = next.negative,
-            width = next.width,
-            height = next.height,
-            seed = next.seed,
-            workflowId = next.workflowId,
-            deviceId = sess.deviceId,
-        ))
-        return job.jobId
+        try {
+            val prof = withTimeout(10_000) { Api.profile(sess.token) }
+            val dm = ctx.resources.displayMetrics
+            val next = withTimeout(30_000) {
+                Api.next(sess.token, NextReq(
+                    profileVersion = prof.profileVersion,
+                    profile = prof.profile,
+                    disliked = prof.disliked,
+                    custom = prof.custom,
+                    packs = prof.packs,
+                    screenW = dm.widthPixels,
+                    screenH = dm.heightPixels,
+                    deviceId = sess.deviceId,
+                ))
+            }
+            val job = withTimeout(15_000) {
+                Api.generate(sess.token, GenParams(
+                    positive = next.positive,
+                    negative = next.negative,
+                    width = next.width,
+                    height = next.height,
+                    seed = next.seed,
+                    workflowId = next.workflowId,
+                    deviceId = sess.deviceId,
+                ))
+            }
+            return job.jobId
+        } catch (e: TimeoutCancellationException) {
+            throw ApiException(CLOUD_LOST)
+        }
     }
 
     /** 阶段二: 轮询成品 → 下载 → 落盘 → 设置壁纸(桌面+锁屏)。 */
@@ -84,7 +94,12 @@ object RenderEngine {
             repeat(90) {
                 delay(2000)
                 onState(RenderState.Rendering(((System.currentTimeMillis() - startAt) / 1000).toInt()))
-                val st = Api.job(sess.token, jobId)
+                // 单次轮询硬顶15s: 链路半死时立即失败而不是挂120s读超时(禁止无限读秒)
+                val st = try {
+                    withTimeout(15_000) { Api.job(sess.token, jobId) }
+                } catch (e: TimeoutCancellationException) {
+                    throw ApiException(CLOUD_LOST)
+                }
                 when (st.status) {
                     "done" -> {
                         ok = true
@@ -97,7 +112,11 @@ object RenderEngine {
         if (!ok) throw ApiException("出图超时, 请稍后再试")
 
         onState(RenderState.Downloading)
-        val bytes = Api.download(sess.token, "/api/v1/generate/$jobId/image")
+        val bytes = try {
+            withTimeout(60_000) { Api.download(sess.token, "/api/v1/generate/$jobId/image") }
+        } catch (e: TimeoutCancellationException) {
+            throw ApiException(CLOUD_LOST)
+        }
 
         val dir = File(ctx.filesDir, "wallpapers").apply { mkdirs() }
         // 文件名携带 jobId: 删除时可反查任务同步清理云端副本(旧文件为时间戳名, 只删本地)
@@ -114,12 +133,48 @@ object RenderEngine {
         return file
     }
 
-    /** 完整链路(每日自动换等一次性场景)。 */
+    /**
+     * 池优先秒提(负责人 2026-11-17): 云池 ready 直接下载即设, 跳过规划/生成阶段(进度只走下载→设置)。
+     * 池空返回 null → 调用方转现场出图; 画像/查询硬顶10s, 超时按网络文案报错。
+     * 不烧配额——池是已付费库存。
+     */
+    suspend fun pullPregenAndSet(
+        ctx: Context,
+        session: Session,
+        onState: (RenderState) -> Unit = {},
+    ): File? {
+        val sess = session.state.value
+        if (!sess.loggedIn) throw ApiException("未连接云端")
+        onState(RenderState.Downloading)
+        val info = try {
+            val prof = withTimeout(10_000) { Api.profile(sess.token) }
+            withTimeout(10_000) { Api.pregenFetch(sess.token, prof.profileVersion) }
+        } catch (e: TimeoutCancellationException) {
+            throw ApiException(CLOUD_LOST)
+        }
+        if (!info.ready || info.jobId.isEmpty()) {
+            return null // 池空 → 转现场出图
+        }
+        val bytes = Api.pregenImage(sess.token, info.jobId)
+        val dir = File(ctx.filesDir, "wallpapers").apply { mkdirs() }
+        val file = File(dir, "wp-${info.jobId}.jpg")
+        file.writeBytes(bytes)
+        onState(RenderState.Applying)
+        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            ?: throw ApiException("图片解码失败")
+        setWallpaper(ctx, bmp)
+        bmp.recycle()
+        onState(RenderState.Done(file))
+        return file
+    }
+
+    /** 完整链路(每日自动换等一次性场景): 池优先秒提, 池空走完整出图链。 */
     suspend fun renderAndSet(
         ctx: Context,
         session: Session,
         onState: (RenderState) -> Unit = {},
     ): File {
+        pullPregenAndSet(ctx, session, onState)?.let { return it }
         val jobId = startJob(ctx, session, onState)
         return finishJob(ctx, session, jobId, onState)
     }

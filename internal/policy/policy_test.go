@@ -26,7 +26,7 @@ func TestInActive(t *testing.T) {
 func TestNormalizeAndLabel(t *testing.T) {
 	var p Policy
 	p = p.Normalize()
-	if p.PoolTarget != 3 || len(p.ActiveBlocks) == 0 || len(p.PauseOptions) == 0 || p.MaxPause < 1 {
+	if p.PoolTarget != 1 || len(p.ActiveBlocks) == 0 || len(p.PauseOptions) == 0 || p.MaxPause < 1 {
 		t.Fatalf("normalize failed: %+v", p)
 	}
 	if got := PauseLabel(8); got != "8 小时" {
@@ -48,7 +48,7 @@ func TestNormalizeAndLabel(t *testing.T) {
 	}
 	// 越界字段回退默认
 	n := Policy{PoolTarget: 99, MaxPause: -1}.Normalize()
-	if n.PoolTarget != 3 || n.MaxPause != 48 {
+	if n.PoolTarget != 1 || n.MaxPause != 48 {
 		t.Fatalf("out-of-range should fall back: %+v", n)
 	}
 }
@@ -66,7 +66,7 @@ func TestLoadSaveRoundTrip(t *testing.T) {
 		t.Fatalf("roundtrip: %+v", got)
 	}
 	// 文件缺失 → 默认
-	if d := Load(t.TempDir()); d.PoolTarget != 3 {
+	if d := Load(t.TempDir()); d.PoolTarget != 1 {
 		t.Fatalf("missing file should give default: %+v", d)
 	}
 }
