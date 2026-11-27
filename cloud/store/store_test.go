@@ -369,7 +369,7 @@ func TestGenDailyByKind(t *testing.T) {
 	}
 }
 
-// TestLoadProfileSnapshotMigratesKeys 2026-11-23 维度归位: 快照读出时旧权重键迁移
+// TestLoadProfileSnapshotMigratesKeys 2026-11-27 维度归位: 快照读出时旧权重键迁移
 // (服务端读路径统一在 LoadProfileSnapshot 归位, 下游采样/下发均见新键)。
 func TestLoadProfileSnapshotMigratesKeys(t *testing.T) {
 	s, err := Open(t.TempDir() + "/m.db")

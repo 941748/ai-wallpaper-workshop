@@ -629,7 +629,7 @@ COALESCE(custom,''), COALESCE(packs,''), screen_w, screen_h FROM user_profiles W
 		}
 		return nil, err
 	}
-	// 2026-11-23 维度归位: 读时迁移旧权重键(幂等; 旧客户端存上来的旧键下次读即归位)
+	// 2026-11-27 维度归位: 读时迁移旧权重键(幂等; 旧客户端存上来的旧键下次读即归位)
 	if p.Profile != "" {
 		var w map[string]float64
 		if json.Unmarshal([]byte(p.Profile), &w) == nil {

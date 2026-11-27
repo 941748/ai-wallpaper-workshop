@@ -96,7 +96,7 @@ func TestProfilePacksRoundTrip(t *testing.T) {
 	}
 }
 
-// TestLoadProfileMigratesMovedKeys 2026-11-23 维度归位: 旧键读入即迁移
+// TestLoadProfileMigratesMovedKeys 2026-11-27 维度归位: 旧键读入即迁移
 // (style/cyberpunk→subject/cyberpunk 等), 旧键删除、新键带走原权重。
 func TestLoadProfileMigratesMovedKeys(t *testing.T) {
 	dir := t.TempDir()
