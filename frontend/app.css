@@ -176,7 +176,7 @@ h1 { font-size: 22px; font-weight: 700; margin-bottom: 8px; }
 #pf-kw-input { background: var(--bg); border: 1px solid var(--line); color: var(--text);
   border-radius: 6px; padding: 7px 10px; font-size: 13px; width: 240px; }
 
-/* ================= 历史 ================= */
+/* ================= 画廊(原历史) ================= */
 .hist-head { display: flex; align-items: center; gap: 16px; }
 /* 模式切换按钮放页头右侧(明显位置, 负责人 2026-11-11 要求) */
 #hist-toggle { margin-left: auto; }
@@ -196,6 +196,7 @@ h1 { font-size: 22px; font-weight: 700; margin-bottom: 8px; }
 .hist-row .heart.on { color: var(--red); }
 .hist-row .meta { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hist-row .spec { color: var(--muted); font-size: 12px; }
+.hist-group { margin: 10px 2px 4px; font-size: 12px; color: var(--muted); letter-spacing: 0.02em; }
 .hist-right { flex: 1; display: flex; flex-direction: column; }
 
 /* ================= 弹层 ================= */

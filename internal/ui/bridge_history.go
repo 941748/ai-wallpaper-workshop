@@ -194,12 +194,14 @@ type CloudItem struct {
 	Kind      string `json:"kind"`
 	Fav       bool   `json:"fav"`
 	HasLocal  bool   `json:"hasLocal"` // 本地已有 {jobID}.png(召回去重)
+	Match     bool   `json:"match"`    // 与本机屏幕一致(S2⑥: 历史按本机规格分组)
 }
 
 // CloudHistoryResult 云端历史(收藏置顶)。
 type CloudHistoryResult struct {
 	OK      bool        `json:"ok"`
 	Items   []CloudItem `json:"items"`
+	Spec    string      `json:"spec"` // 本机规格 "W×H"(空=屏幕读取失败, 前端不分组)
 	Message string      `json:"message,omitempty"`
 }
 
@@ -210,13 +212,13 @@ func (b *Bridge) GetCloudHistory(offset int) CloudHistoryResult {
 	st := b.st
 	b.mu.Unlock()
 	if cc == nil {
-		return CloudHistoryResult{Message: "当前为直连调试模式, 无云端历史。"}
+		return CloudHistoryResult{Message: "当前为直连调试模式, 无云端画廊。"}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	items, err := cc.GetHistoryPage(ctx, offset, 100)
 	if err != nil {
-		return CloudHistoryResult{Message: "云端历史加载失败: " + friendlyErrText(err)}
+		return CloudHistoryResult{Message: "云端画廊加载失败: " + friendlyErrText(err)}
 	}
 	// 本地已有检测(新命名 {jobID}.png 直查, 旧时间戳文件不认——放下历史包袱)
 	local := map[string]bool{}
@@ -226,6 +228,13 @@ func (b *Bridge) GetCloudHistory(offset int) CloudHistoryResult {
 				local[n] = true
 			}
 		}
+	}
+	// S2⑥ 分组口径: 本机规格=物理屏原值(P5 后归档 w/h 即设备规格, 与 NextReq.screen 同源);
+	// 屏幕读取失败(过小)时 Spec 置空, 前端退回不分组的原列表观感。
+	sw, sh := desktop.PrimarySize()
+	spec := ""
+	if sw >= 320 && sh >= 320 {
+		spec = fmt.Sprintf("%d×%d", sw, sh)
 	}
 	out := make([]CloudItem, 0, len(items))
 	for _, it := range items {
@@ -237,9 +246,10 @@ func (b *Bridge) GetCloudHistory(offset int) CloudHistoryResult {
 			JobID: it.JobID, CreatedAt: ts,
 			Width: it.Width, Height: it.Height, Kind: it.Kind, Fav: it.Fav,
 			HasLocal: local[it.JobID],
+			Match:    spec != "" && it.Width == sw && it.Height == sh,
 		})
 	}
-	return CloudHistoryResult{OK: true, Items: out}
+	return CloudHistoryResult{OK: true, Items: out, Spec: spec}
 }
 
 // previewCacheDir 预览缩略图本地缓存目录(无上限: 磁盘由用户自管, 与壁纸留档同哲学)。
@@ -286,14 +296,14 @@ func (b *Bridge) DeleteCloud(jobID string) (string, error) {
 	cc := b.cc
 	b.mu.Unlock()
 	if cc == nil || jobID == "" {
-		return "", fmt.Errorf("云端历史不可用")
+		return "", fmt.Errorf("云端画廊不可用")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := cc.DeleteImage(ctx, jobID); err != nil {
 		return "", fmt.Errorf("删除失败: %s", friendlyErrText(err))
 	}
-	return "已从云端历史删除 ✓", nil
+	return "已从云端画廊删除 ✓", nil
 }
 
 // RecallCloud 召回单张云端图: 下载 → 留档 {jobID}.png → 设为壁纸。
@@ -302,7 +312,7 @@ func (b *Bridge) RecallCloud(jobID string) RecallResult {
 	cc, st := b.cc, b.st
 	b.mu.Unlock()
 	if cc == nil || jobID == "" {
-		return RecallResult{Message: "当前为直连调试模式, 无云端历史"}
+		return RecallResult{Message: "当前为直连调试模式, 无云端画廊"}
 	}
 	localPath := filepath.Join(st.WallpapersDir(), jobID+".png")
 	if _, err := os.Stat(localPath); err == nil {
@@ -329,7 +339,7 @@ func (b *Bridge) RecallCloud(jobID string) RecallResult {
 	}
 	st.SetCurrent(path)
 	_ = signals.Append(b.dir, signals.Event{Type: signals.TypeReapply, Detail: jobID + ".png"})
-	return RecallResult{OK: true, Path: path, Message: "已召回并应用 ✓ 已留档到本地历史"}
+	return RecallResult{OK: true, Path: path, Message: "已召回并应用 ✓ 已留档到本地画廊"}
 }
 
 // RecallAllProgress 全部召回进度(事件推送)。
@@ -356,7 +366,7 @@ func (b *Bridge) RecallAll() RecallAllResult {
 	cc, st := b.cc, b.st
 	b.mu.Unlock()
 	if cc == nil {
-		return RecallAllResult{Message: "当前为直连调试模式, 无云端历史"}
+		return RecallAllResult{Message: "当前为直连调试模式, 无云端画廊"}
 	}
 	local := map[string]bool{}
 	if entries, err := os.ReadDir(st.WallpapersDir()); err == nil {
@@ -373,7 +383,7 @@ func (b *Bridge) RecallAll() RecallAllResult {
 		cancel()
 		if err != nil {
 			return RecallAllResult{Done: done, Skipped: skipped, Failed: failed + 1,
-				Message: "云端历史加载失败: " + friendlyErrText(err)}
+				Message: "云端画廊加载失败: " + friendlyErrText(err)}
 		}
 		for _, it := range items {
 			if local[it.JobID] {
@@ -416,7 +426,7 @@ func (b *Bridge) ToggleFav(jobID string, fav bool) (bool, error) {
 	cc := b.cc
 	b.mu.Unlock()
 	if cc == nil {
-		return false, fmt.Errorf("当前为直连调试模式, 无云端历史")
+		return false, fmt.Errorf("当前为直连调试模式, 无云端画廊")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
