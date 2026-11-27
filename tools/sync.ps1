@@ -1,7 +1,7 @@
 # AI Wallpaper Workshop - Dual-remote sync script
 # Usage: powershell -ExecutionPolicy Bypass -File tools\sync.ps1
 # Pushes current branch to Gitee (direct) and GitHub (direct only; frp proxy fallback removed
-# 2026-11-23 per owner rule: frp use requires prior approval, recommend hotspot restart instead).
+# 2026-11-27 per owner rule: frp use requires prior approval, recommend hotspot restart instead).
 # Gitee token is read from %USERPROFILE%\.aiwallpaper\gitee.token (outside repo).
 
 $ErrorActionPreference = "Stop"

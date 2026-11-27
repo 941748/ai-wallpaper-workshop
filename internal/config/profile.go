@@ -50,7 +50,7 @@ func LoadProfile(dir string) (*Profile, error) {
 	if p.Weights == nil {
 		p.Weights = map[string]float64{}
 	}
-	// 2026-11-23 维度归位: 旧键 style/cyberpunk 等迁到新维(幂等, 见 taxonomy.MigrateWeights)
+	// 2026-11-27 维度归位: 旧键 style/cyberpunk 等迁到新维(幂等, 见 taxonomy.MigrateWeights)
 	taxonomy.MigrateWeights(p.Weights)
 	p.CustomKeywords = NormalizeKeywords(p.CustomKeywords)
 	return p, nil

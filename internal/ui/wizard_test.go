@@ -76,7 +76,7 @@ func TestPresetPacksTemplate(t *testing.T) {
 			maxN int
 		}{
 			{taxonomy.DimStyle, pack.Style, 1, 1},
-			{taxonomy.DimSubject, pack.Subject, 1, 1}, // 单值骨架(2026-11-23 负责人定稿)
+			{taxonomy.DimSubject, pack.Subject, 1, 1}, // 单值骨架(2026-11-27 负责人定稿)
 			{taxonomy.DimPalette, pack.Palette, 1, 1},
 			{taxonomy.DimMood, pack.Mood, 1, 1},
 			{taxonomy.DimComposition, pack.Composition, 1, 3},
