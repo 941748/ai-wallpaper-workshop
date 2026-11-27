@@ -95,3 +95,28 @@ func TestProfilePacksRoundTrip(t *testing.T) {
 		t.Fatalf("显式清空 round trip 后应为非 nil 空数组, got %v", got3.Packs)
 	}
 }
+
+// TestLoadProfileMigratesMovedKeys 2026-11-23 维度归位: 旧键读入即迁移
+// (style/cyberpunk→subject/cyberpunk 等), 旧键删除、新键带走原权重。
+func TestLoadProfileMigratesMovedKeys(t *testing.T) {
+	dir := t.TempDir()
+	p := NewProfile()
+	p.Weights["style/cyberpunk"] = 0.9
+	p.Weights["style/steampunk"] = 0.7
+	p.Weights["palette/cinematic"] = 0.8
+	if err := p.Save(dir); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadProfile(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Weights["subject/cyberpunk"] != 0.9 || got.Weights["subject/steampunk"] != 0.7 || got.Weights["composition/cinematic"] != 0.8 {
+		t.Fatalf("迁移后新键缺失: %v", got.Weights)
+	}
+	for _, k := range []string{"style/cyberpunk", "style/steampunk", "palette/cinematic"} {
+		if _, ok := got.Weights[k]; ok {
+			t.Fatalf("旧键 %s 应已删除: %v", k, got.Weights)
+		}
+	}
+}

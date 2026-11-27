@@ -41,9 +41,8 @@ var Dimensions = []Dimension{
 	{
 		ID: DimStyle, NameCN: "风格",
 		Values: []Value{
-			{ID: "realism", NameCN: "写实", Prompt: "photorealistic, highly detailed photograph, natural lighting",
+			{ID: "realism", NameCN: "摄影写实", Prompt: "photorealistic, highly detailed photograph, natural lighting",
 				Negative: "illustration, cartoon, painting"},
-			{ID: "cyberpunk", NameCN: "赛博朋克", Prompt: "cyberpunk style, neon-lit futuristic cityscape, sci-fi atmosphere"},
 			{ID: "ink", NameCN: "水墨国风", Prompt: "traditional chinese ink wash painting, shuimo style, elegant brush strokes, xuan paper texture"},
 			{ID: "watercolor", NameCN: "水彩", Prompt: "delicate watercolor painting, soft washes, pigment bleeding, textured paper"},
 			{ID: "minimal", NameCN: "极简", Prompt: "minimalist design, clean composition, generous negative space, flat tones"},
@@ -59,7 +58,6 @@ var Dimensions = []Dimension{
 			{ID: "jpstyle", NameCN: "日系写真", Prompt: "japanese-style photography, airy overexposed tones, soft focus"},
 			{ID: "pixel", NameCN: "像素风", Prompt: "pixel art, retro game graphics, 16-bit style"},
 			{ID: "impressionist", NameCN: "印象派", Prompt: "impressionist painting, soft luminous light, visible brushstrokes, monet style"},
-			{ID: "steampunk", NameCN: "蒸汽朋克", Prompt: "steampunk style, brass gears, steam machinery, victorian sci-fi"},
 			{ID: "lowpoly", NameCN: "低多边形", Prompt: "low-poly 3d render, faceted geometric style"},
 			{ID: "clay", NameCN: "黏土定格", Prompt: "claymation stop-motion style, hand-crafted clay figures, playful"},
 			{ID: "papercut", NameCN: "剪纸皮影", Prompt: "chinese paper-cut art, layered shadow puppet style"},
@@ -84,12 +82,17 @@ var Dimensions = []Dimension{
 			{ID: "supercar", NameCN: "超跑", Prompt: "luxury supercar, sleek exotic sports car"},
 			{ID: "jet", NameCN: "战斗机", Prompt: "fighter jet, military aircraft in flight, aviation photography"},
 			{ID: "mecha", NameCN: "机甲", Prompt: "mecha robot, giant sci-fi robot, detailed mechanical armor"},
+			{ID: "cyberpunk", NameCN: "赛博朋克", Prompt: "cyberpunk style, neon-lit futuristic cityscape, sci-fi atmosphere"},
+			{ID: "steampunk", NameCN: "蒸汽朋克", Prompt: "steampunk style, brass gears, steam machinery, victorian sci-fi"},
 			{ID: "food", NameCN: "美食", Prompt: "delicious gourmet food, appetizing culinary photography"},
+			{ID: "stilllife", NameCN: "静物花果", Prompt: "cozy still life, fresh flowers and fruit arrangement, ceramic vase, soft natural window light"},
+			{ID: "dessert", NameCN: "甜点茶歇", Prompt: "dessert still life, cake and fresh berries, afternoon tea, warm cozy light"},
 			{ID: "machine", NameCN: "精巧机械", Prompt: "intricate mechanical device, precision machinery, gears and cogs"},
 			{ID: "building", NameCN: "建筑", Prompt: "architectural photography, impressive building, geometric facade"},
 			{ID: "aurora", NameCN: "极光", Prompt: "aurora borealis, northern lights dancing over landscape"},
 			{ID: "cloudsea", NameCN: "云海", Prompt: "sea of clouds above mountain peaks, dreamy aerial view"},
 			{ID: "ocean", NameCN: "海洋", Prompt: "ocean seascape, tropical sandy beach, palm-lined coastline, gentle turquoise waves"},
+			{ID: "paradise", NameCN: "度假圣地", Prompt: "world-class vacation paradise, water as clear and luminous as agate or gemstone, crystal turquoise lagoon or alpine lake, pristine idyllic scenery"},
 			{ID: "sport", NameCN: "运动", Prompt: "sports action scene, dynamic athlete in motion"},
 			{ID: "xianxia", NameCN: "仙侠意境", Prompt: "xianxia immortal fantasy, flowing-hanfu cultivator on misty sacred peaks, sword flight among celestial palaces, ethereal qi and glowing runes"},
 			{ID: "spaceship", NameCN: "太空飞船", Prompt: "spaceship, sci-fi starship, futuristic spacecraft"},
@@ -132,7 +135,6 @@ var Dimensions = []Dimension{
 			{ID: "morandi", NameCN: "低饱和莫兰迪", Prompt: "muted morandi color palette, desaturated soft tones, dusty pastel"},
 			{ID: "neon", NameCN: "高饱和霓虹", Prompt: "vibrant neon saturated palette, electric magenta and cyan glow"},
 			{ID: "pastel", NameCN: "柔和粉彩", Prompt: "soft pastel palette, gentle pink and cream tones, airy"},
-			{ID: "cinematic", NameCN: "电影级打光", Prompt: "cinematic film lighting, dramatic key light, soft rim light, professional hollywood color grading"},
 			{ID: "monochrome", NameCN: "黑白单色", Prompt: "monochrome black and white palette, rich tonal contrast"},
 			{ID: "softwhite", NameCN: "低饱和柔白", Prompt: "high-key soft white palette, airy low-saturation tones"},
 		},
@@ -161,6 +163,7 @@ var Dimensions = []Dimension{
 			{ID: "centered", NameCN: "居中式极简", Prompt: "centered minimalist composition, symmetrical balance"},
 			{ID: "thirds", NameCN: "三分法", Prompt: "rule of thirds composition, balanced subject placement"},
 			{ID: "silhouette", NameCN: "剪影", Prompt: "dramatic silhouette against glowing sky, backlit subject"},
+			{ID: "cinematic", NameCN: "电影级打光", Prompt: "cinematic film lighting, dramatic key light, soft rim light, professional hollywood color grading"},
 			{ID: "closeup", NameCN: "人物特写", Prompt: "portrait close-up, face detail, shallow depth of field"},
 			{ID: "aerial", NameCN: "俯瞰航拍", Prompt: "aerial top-down view, bird's-eye perspective"},
 			{ID: "depth", NameCN: "纵深层次", Prompt: "layered depth composition, foreground midground background layers, immersive perspective"},
@@ -175,15 +178,15 @@ var Dimensions = []Dimension{
 // 双端首装共用: PC FirstRunSetup 显式落盘; 服务端注册时写入画像快照(安卓无本地画像靠它下发)。
 const DefaultPackName = "治愈日常"
 
-// Pack 预设风格包: 每包覆盖五维且组内互相协调(风格同族 × 题材同族的任意组合均成立),
+// Pack 预设风格包: 单值骨架(风格/题材/色调/情绪各 1, 构图 1~3, 2026-11-23 定稿)——
+// 包只给最小基线, 细节维度由用户在 5 维问卷自己微调扩充;
 // 出图按包整体采样(一图一包), 绝不跨包拆混关键词。
-// 负责人 2026-11-10 定稿原则: **包是骨架, 越简化越好** —— 细节维度由用户在 5 维问卷里自己微调。
 type Pack struct {
 	Name        string   // 界面按钮文案
-	Style       []string // 风格值 ID(1~4, 须同族兼容)
-	Subject     []string // 题材值 ID(同族; 数量随包内容而定, 如自然风光 11 个)
-	Palette     []string // 色调值 ID(1~2)
-	Mood        []string // 情绪值 ID(1~3)
+	Style       []string // 风格值 ID(单值)
+	Subject     []string // 题材值 ID(单值)
+	Palette     []string // 色调值 ID(单值)
+	Mood        []string // 情绪值 ID(单值)
 	Composition []string // 构图值 ID(1~3, 由题材反推镜头/场景)
 }
 
@@ -204,59 +207,60 @@ func (p Pack) Values(dimID string) []string {
 	return nil
 }
 
-// PresetPacks 九风格包定稿(2026-11-10 v2 简化版; 结构模板: 风格1~4 · 题材2~11 · 色调1~2 · 情绪1~3 · 构图1~3)。
+// PresetPacks 九包单值骨架(2026-11-23 负责人定稿: 风格1·题材1·色调1·情绪1·构图1~3;
+// 包是骨架, 其余维度由用户在 5 维问卷微调扩充。2026-11-10 的多值结构作废)。
 var PresetPacks = []Pack{
 	{Name: "潮酷未来",
-		Style:       []string{"cyberpunk"},
-		Subject:     []string{"citynight", "moto", "street", "fashionwoman", "sunshineboy"},
+		Style:       []string{"neonart"},
+		Subject:     []string{"cyberpunk"},
 		Palette:     []string{"neon"},
 		Mood:        []string{"vibrant"},
 		Composition: []string{"thirds"}},
 	{Name: "国风仙侠",
-		Style:       []string{"ink", "neochinese"},
-		Subject:     []string{"xianxia", "oldstreet", "cloudsea"},
+		Style:       []string{"ink"},
+		Subject:     []string{"xianxia"},
 		Palette:     []string{"morandi"},
 		Mood:        []string{"serene"},
 		Composition: []string{"wide", "closeup"}},
 	{Name: "国漫3D",
 		Style:       []string{"donghua3d"},
-		Subject:     []string{"xianxia", "nextdoorgirl"},
-		Palette:     []string{"cinematic"},
+		Subject:     []string{"nextdoorgirl"},
+		Palette:     []string{"cool"},
 		Mood:        []string{"story"},
-		Composition: []string{"closeup", "thirds"}},
+		Composition: []string{"closeup", "thirds", "cinematic"}},
 	{Name: "写实美女",
 		Style:       []string{"realism"},
-		Subject:     []string{"fashionwoman", "nextdoorgirl", "homelife", "campus"},
-		Palette:     []string{"cinematic", "softwhite"},
-		Mood:        []string{"serene", "story", "healing"},
+		Subject:     []string{"nextdoorgirl"},
+		Palette:     []string{"dark"},
+		Mood:        []string{"story"},
 		Composition: []string{"closeup", "thirds", "topdown"}},
 	{Name: "治愈日常",
-		Style:       []string{"realism", "jpstyle"},
-		Subject:     []string{"cat", "dog", "nextdoorgirl", "homelife", "sunshineboy"},
-		Palette:     []string{"cinematic"},
-		Mood:        []string{"story"},
-		Composition: []string{"closeup", "thirds"}},
+		Style:       []string{"jpstyle"},
+		Subject:     []string{"stilllife"},
+		Palette:     []string{"softwhite"},
+		Mood:        []string{"healing"},
+		Composition: []string{"closeup", "thirds", "cinematic"}},
 	{Name: "心如止水",
-		Style:       []string{"minimal", "neochinese"},
-		Subject:     []string{"abstract", "lake"},
-		Palette:     []string{"morandi"},
+		Style:       []string{"realism"},
+		Subject:     []string{"paradise"},
+		Palette:     []string{"cool"},
 		Mood:        []string{"serene"},
 		Composition: []string{"centered", "wide"}},
 	{Name: "自然风光",
-		Style:       []string{"realism", "ink", "watercolor", "impressionist"},
-		Subject:     []string{"snowmountain", "ocean", "stream", "seasons", "aurora", "cloudsea", "lake", "grassland", "desert", "mistforest", "sunsetcloud"},
-		Palette:     []string{"cinematic"},
+		Style:       []string{"realism"},
+		Subject:     []string{"snowmountain"},
+		Palette:     []string{"warm"},
 		Mood:        []string{"dreamy"},
-		Composition: []string{"wide", "aerial"}},
+		Composition: []string{"wide", "aerial", "cinematic"}},
 	{Name: "阳光运动",
-		Style:       []string{"realism", "jpstyle"},
-		Subject:     []string{"male", "sunshineboy", "sport", "campus"},
+		Style:       []string{"film"},
+		Subject:     []string{"sport"},
 		Palette:     []string{"warm"},
 		Mood:        []string{"vibrant"},
 		Composition: []string{"thirds"}},
 	{Name: "插画小品",
-		Style:       []string{"flat", "papercut", "clay"},
-		Subject:     []string{"plants", "child", "music"},
+		Style:       []string{"flat"},
+		Subject:     []string{"plants"},
 		Palette:     []string{"pastel"},
 		Mood:        []string{"healing"},
 		Composition: []string{"centered"}},
@@ -270,6 +274,30 @@ func PackByName(name string) *Pack {
 		}
 	}
 	return nil
+}
+
+// MigrateWeights 画像权重键归位迁移(2026-11-23 方案一维度归位):
+// 赛博朋克/蒸汽朋克 风格→题材, 电影级打光 色调→构图。
+// 旧键存在时搬到新键(新键不可能先存在——挪维前该值不在目标维), 删旧键; 幂等可重入。
+// Disliked 存的是提示词片段、Packs 存包名, 均不涉及键位, 无需迁移。
+// 调用方: PC config.LoadProfile / 服务端 store.LoadProfileSnapshot。
+func MigrateWeights(w map[string]float64) {
+	if w == nil {
+		return
+	}
+	moves := [][2]string{
+		{"style/cyberpunk", "subject/cyberpunk"},
+		{"style/steampunk", "subject/steampunk"},
+		{"palette/cinematic", "composition/cinematic"},
+	}
+	for _, m := range moves {
+		if v, ok := w[m[0]]; ok {
+			if _, exists := w[m[1]]; !exists {
+				w[m[1]] = v
+			}
+			delete(w, m[0])
+		}
+	}
 }
 
 // Get 按 ID 取维度; 不存在返回 nil。

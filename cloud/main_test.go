@@ -1130,7 +1130,7 @@ func TestProfilePushAndGuard(t *testing.T) {
 		t.Fatalf("GET pv: %v", env.Data["profile_version"])
 	}
 	labels := env.Data["labels"].(map[string]any)
-	if labels["style/realism"] != "写实" {
+	if labels["style/realism"] != "摄影写实" {
 		t.Fatalf("labels 应含中文: %v", labels)
 	}
 	dict := env.Data["dict"].(map[string]any)

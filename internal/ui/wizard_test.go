@@ -75,10 +75,10 @@ func TestPresetPacksTemplate(t *testing.T) {
 			minN int
 			maxN int
 		}{
-			{taxonomy.DimStyle, pack.Style, 1, 4},
-			{taxonomy.DimSubject, pack.Subject, 2, 11}, // 自然风光 11 个(2026-11-12 负责人扩容)
-			{taxonomy.DimPalette, pack.Palette, 1, 2},
-			{taxonomy.DimMood, pack.Mood, 1, 3},
+			{taxonomy.DimStyle, pack.Style, 1, 1},
+			{taxonomy.DimSubject, pack.Subject, 1, 1}, // 单值骨架(2026-11-23 负责人定稿)
+			{taxonomy.DimPalette, pack.Palette, 1, 1},
+			{taxonomy.DimMood, pack.Mood, 1, 1},
 			{taxonomy.DimComposition, pack.Composition, 1, 3},
 		}
 		total := 0
@@ -96,8 +96,8 @@ func TestPresetPacksTemplate(t *testing.T) {
 				}
 			}
 		}
-		if total < 7 || total > 22 {
-			t.Errorf("风格包 %s 词条总数 %d 不符合预期(7~22)", pack.Name, total)
+		if total < 5 || total > 7 {
+			t.Errorf("风格包 %s 词条总数 %d 不符合单值骨架(5~7)", pack.Name, total)
 		}
 	}
 	if !seen[defaultPackName] {

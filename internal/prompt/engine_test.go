@@ -184,9 +184,9 @@ func TestComposePackSecondaryLock(t *testing.T) {
 		if s.Combo[taxonomy.DimMood] != "vibrant" {
 			t.Fatalf("情绪应锁定为手动喜欢的 vibrant, got %s", s.Combo[taxonomy.DimMood])
 		}
-		// 未锁定的风格/题材仍守包基线
-		assertIn(t, taxonomy.DimStyle, s.Combo[taxonomy.DimStyle], []string{"ink", "neochinese"}, "lock")
-		assertIn(t, taxonomy.DimSubject, s.Combo[taxonomy.DimSubject], []string{"xianxia", "oldstreet", "cloudsea"}, "lock")
+		// 未锁定的风格/题材仍守包基线(单值骨架)
+		assertIn(t, taxonomy.DimStyle, s.Combo[taxonomy.DimStyle], []string{"ink"}, "lock")
+		assertIn(t, taxonomy.DimSubject, s.Combo[taxonomy.DimSubject], []string{"xianxia"}, "lock")
 	}
 }
 
@@ -198,8 +198,8 @@ func TestComposePackManualStyleUnion(t *testing.T) {
 	seen := map[string]bool{}
 	for i := 0; i < 200; i++ {
 		s := Compose(p, rng, Options{})
-		assertIn(t, taxonomy.DimStyle, s.Combo[taxonomy.DimStyle], []string{"cyberpunk", "ink"}, "union")
-		assertIn(t, taxonomy.DimSubject, s.Combo[taxonomy.DimSubject], []string{"citynight", "moto", "street", "fashionwoman", "sunshineboy"}, "union")
+		assertIn(t, taxonomy.DimStyle, s.Combo[taxonomy.DimStyle], []string{"neonart", "ink"}, "union")
+		assertIn(t, taxonomy.DimSubject, s.Combo[taxonomy.DimSubject], []string{"cyberpunk"}, "union")
 		assertIn(t, taxonomy.DimPalette, s.Combo[taxonomy.DimPalette], []string{"neon"}, "union")
 		seen[s.Combo[taxonomy.DimStyle]] = true
 	}
@@ -208,31 +208,36 @@ func TestComposePackManualStyleUnion(t *testing.T) {
 	}
 }
 
-// TestComposePackDislikeExcluded 包内值被点踩即从基线消失。
+// TestComposePackDislikeExcluded 包内值被点踩即从基线消失(单值包: 点踩唯一题材后
+// 回退逐维兜底, 仍绝不采出点踩值)。
 func TestComposePackDislikeExcluded(t *testing.T) {
 	p := packProfile("治愈日常")
-	p.Set(taxonomy.DimSubject, "cat", LowCut-0.1)
+	p.Set(taxonomy.DimSubject, "stilllife", LowCut-0.1)
 	rng := rand.New(rand.NewSource(4))
 	for i := 0; i < 100; i++ {
 		s := Compose(p, rng, Options{})
-		if s.Combo[taxonomy.DimSubject] == "cat" {
-			t.Fatal("点踩值 cat 不应被采出")
+		if s.Combo[taxonomy.DimSubject] == "stilllife" {
+			t.Fatal("点踩值 stilllife 不应被采出")
 		}
-		assertIn(t, taxonomy.DimSubject, s.Combo[taxonomy.DimSubject], []string{"dog", "nextdoorgirl", "homelife", "sunshineboy"}, "dislike")
+		if taxonomy.ValueOf(taxonomy.DimSubject, s.Combo[taxonomy.DimSubject]) == nil {
+			t.Fatalf("题材值非法: %s", s.Combo[taxonomy.DimSubject])
+		}
 	}
 }
 
-// TestComposeShakeExcludesLastStyleInPack 包模式下"换个风格"仍在包内排除轮换。
+// TestComposeShakeExcludesLastStyleInPack "换个风格"排除最近主风格; 单值包排除
+// 唯一样式后经逐维兜底换出包外风格(换风格语义优先于包内约束)。
 func TestComposeShakeExcludesLastStyleInPack(t *testing.T) {
-	p := packProfile("自然风光")
-	hist := []HistoryEntry{{At: time.Now(), Combo: map[string]string{taxonomy.DimStyle: "ink"}}}
+	p := packProfile("自然风光") // 单值风格 realism
+	hist := []HistoryEntry{{At: time.Now(), Combo: map[string]string{taxonomy.DimStyle: "realism"}}}
 	for i := 0; i < 30; i++ {
 		s := Compose(p, rand.New(rand.NewSource(int64(i))), Options{ForceShake: true, History: hist})
-		if s.Combo[taxonomy.DimStyle] == "ink" {
-			t.Fatalf("换个风格应排除包内最近主风格 ink, got %s", s.Combo[taxonomy.DimStyle])
+		if s.Combo[taxonomy.DimStyle] == "realism" {
+			t.Fatalf("换个风格应排除最近主风格 realism, got %s", s.Combo[taxonomy.DimStyle])
 		}
-		assertIn(t, taxonomy.DimStyle, s.Combo[taxonomy.DimStyle],
-			[]string{"realism", "watercolor", "impressionist"}, "shake")
+		if taxonomy.ValueOf(taxonomy.DimStyle, s.Combo[taxonomy.DimStyle]) == nil {
+			t.Fatalf("风格值非法: %s", s.Combo[taxonomy.DimStyle])
+		}
 	}
 }
 

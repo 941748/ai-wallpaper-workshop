@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 )
@@ -365,5 +366,35 @@ func TestGenDailyByKind(t *testing.T) {
 	}
 	if len(rows) > 2 {
 		t.Fatalf("超窗行不应出现: %v", rows)
+	}
+}
+
+// TestLoadProfileSnapshotMigratesKeys 2026-11-23 维度归位: 快照读出时旧权重键迁移
+// (服务端读路径统一在 LoadProfileSnapshot 归位, 下游采样/下发均见新键)。
+func TestLoadProfileSnapshotMigratesKeys(t *testing.T) {
+	s, err := Open(t.TempDir() + "/m.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.SaveProfileSnapshot(ProfileSnapshot{
+		UserID: "u_mig", ProfileVersion: 1,
+		Profile: `{"style/cyberpunk":0.9,"palette/cinematic":0.6,"style/realism":0.5}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.LoadProfileSnapshot("u_mig")
+	if err != nil || got == nil {
+		t.Fatalf("load: %v %v", got, err)
+	}
+	var w map[string]float64
+	if err := json.Unmarshal([]byte(got.Profile), &w); err != nil {
+		t.Fatal(err)
+	}
+	if w["subject/cyberpunk"] != 0.9 || w["composition/cinematic"] != 0.6 || w["style/realism"] != 0.5 {
+		t.Fatalf("迁移结果: %v", w)
+	}
+	if _, ok := w["style/cyberpunk"]; ok {
+		t.Fatalf("旧键未删: %v", w)
 	}
 }

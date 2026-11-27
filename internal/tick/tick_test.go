@@ -72,7 +72,7 @@ func (m *mockCloud) handler() http.Handler {
 		writeEnv(w, map[string]any{
 			"positive": "cloud positive prompt", "negative": "cloud negative",
 			"width": 1344, "height": 768, "workflow_id": "wf-base", "seed": 42,
-			"combo": map[string]string{taxonomy.DimStyle: "cyberpunk"}, "reason": "test",
+			"combo": map[string]string{taxonomy.DimStyle: "neonart"}, "reason": "test",
 		})
 	})
 	mux.HandleFunc("/api/v1/prompts", func(w http.ResponseWriter, r *http.Request) {
