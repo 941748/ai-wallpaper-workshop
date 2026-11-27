@@ -29,7 +29,7 @@ func TestGetCloudHistoryCCReady(t *testing.T) {
 	}
 	// 不联网: 只验证 cc 就绪判定分支(错误应是网络错误, 不是直连模式文案)
 	r := b.GetCloudHistory(0)
-	if r.Message == "当前为直连调试模式, 无云端历史。" {
+	if r.Message == "当前为直连调试模式, 无云端画廊。" {
 		t.Fatalf("cc is nil at call time: %+v", r)
 	}
 	t.Logf("msg=%q ok=%v items=%d", r.Message, r.OK, len(r.Items))

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -67,6 +68,12 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+// 云端历史网格行(S2⑥ 本机规格分组): 组标题(整行 span) + 图片格
+private sealed interface CloudGridRow {
+    data class Header(val title: String) : CloudGridRow
+    data class Cell(val item: HistoryItem) : CloudGridRow
+}
 
 private fun stageText(s: RenderState): String = when (s) {
     is RenderState.Idle -> ""
@@ -540,14 +547,41 @@ fun GalleryScreen(session: Session) {
                 }
                 Spacer(Modifier.weight(1f))
             } else {
+                // S2⑥ 按本机规格分组: 一致组在前+组标题, 其他在后(仅两组都非空才显标题)
+                val dm = LocalContext.current.resources.displayMetrics
+                val matchRows = cloudItems.filter { it.width == dm.widthPixels && it.height == dm.heightPixels }
+                val otherRows = cloudItems.filterNot { it.width == dm.widthPixels && it.height == dm.heightPixels }
+                val gridRows = buildList {
+                    if (matchRows.isNotEmpty()) add(CloudGridRow.Header("本机规格 ${dm.widthPixels}×${dm.heightPixels}"))
+                    matchRows.forEach { add(CloudGridRow.Cell(it)) }
+                    if (otherRows.isNotEmpty() && matchRows.isNotEmpty()) add(CloudGridRow.Header("其他"))
+                    otherRows.forEach { add(CloudGridRow.Cell(it)) }
+                }
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(3),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.weight(1f),
                 ) {
-                    itemsIndexed(cloudItems, key = { _, row -> row.jobId }) { index, row ->
-                        val key = row.jobId
+                    itemsIndexed(
+                        gridRows,
+                        key = { _, r -> when (r) {
+                            is CloudGridRow.Header -> "hdr:" + r.title
+                            is CloudGridRow.Cell -> r.item.jobId
+                        } },
+                        span = { _, r -> if (r is CloudGridRow.Header) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
+                    ) { index, row ->
+                        if (row is CloudGridRow.Header) {
+                            Text(
+                                text = row.title,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp,
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            )
+                            return@itemsIndexed
+                        }
+                        val item = (row as CloudGridRow.Cell).item
+                        val key = item.jobId
                         Box(
                             modifier = Modifier
                                 .aspectRatio(9f / 16f)
@@ -577,7 +611,7 @@ fun GalleryScreen(session: Session) {
                                             }
                                         }
                                     },
-                                    onLongClick = { confirmDeleteCloud = row },
+                                    onLongClick = { confirmDeleteCloud = item },
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -595,7 +629,7 @@ fun GalleryScreen(session: Session) {
                                     .padding(horizontal = 5.dp, vertical = 1.dp),
                             )
                             Text(
-                                text = shortTime(row.createdAt),
+                                text = shortTime(item.createdAt),
                                 color = Color.White,
                                 fontSize = 10.sp,
                                 modifier = Modifier
@@ -607,7 +641,7 @@ fun GalleryScreen(session: Session) {
                             ApplyOverlay(applyingKey == key, applyingMsg)
                             if (appliedKey == key) AppliedBadge()
                         }
-                        if (index == cloudItems.lastIndex) {
+                        if (index == gridRows.lastIndex) {
                             LaunchedEffect(Unit) {
                                 if (!cloudLoading && !cloudEnd) loadCloud(reset = false)
                             }

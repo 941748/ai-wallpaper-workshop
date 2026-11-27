@@ -139,6 +139,8 @@ data class DeleteImageResp(val deleted: Boolean = false)
 data class HistoryItem(
     @SerialName("job_id") val jobId: String = "",
     @SerialName("created_at") val createdAt: String = "",
+    val width: Int = 0,
+    val height: Int = 0,
     val fav: Boolean = false,
     @SerialName("image_url") val imageUrl: String = "",
     val positive: String = "",

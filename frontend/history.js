@@ -1,4 +1,4 @@
-// 历史页: 本地/云端双模式 — 交互两模式对齐(负责人 2026-11-11 定稿)
+// 画廊页(原历史, 2026-11-23 负责人要求与安卓叫法对齐): 本地/云端双模式 — 交互两模式对齐(负责人 2026-11-11 定稿)
 // ①列表行=心形+时间+规格(无提示词, 选中后预览下方显示全文)
 // ②点行右侧预览(Go 侧已修 image.Decode 自动识别)
 // ③云端视觉区分: ☁ 前缀+状态条+按钮文案「召回到本地并应用」+切换后自动预览首张
@@ -15,6 +15,7 @@ window.initHistory = function () {
   // 云端列表会话缓存(stale-while-revalidate): 切回/刷新时先秒显上次结果再后台拉新。
   // 与 items 指向同一数组 → 收藏/召回的就地修改自动同步进缓存。
   let cloudCache = null;
+  let cloudSpec = "";           // 本机规格 "W×H"(云端拉取时服务端桥带出, 分组标题用)
   let previewSeq = 0;          // 防过期预览串号
   let recalling = false;
   // 本地收藏: 收藏态存服务端 archive 表, {jobID}.png 反查关联(旧时间戳文件无法关联, 不入筛选);
@@ -27,7 +28,27 @@ window.initHistory = function () {
   function renderList() {
     const root = $("hist-list");
     root.innerHTML = "";
-    items.forEach((it, i) => {
+    // S2⑥ 云端按本机规格分组: 一致组在前、其他组在后(稳定排序保持组内时序);
+    // 仅当两组都非空才插分组标题——全一致/全不一致时保持原列表观感。
+    const view = items.map((it, i) => ({ it, i }));
+    if (mode === "cloud") view.sort((a, b) => (b.it.match ? 1 : 0) - (a.it.match ? 1 : 0));
+    const both = mode === "cloud" && items.some((x) => x.match) && items.some((x) => !x.match);
+    let headSpec = false, headOther = false;
+    view.forEach(({ it, i }) => {
+      if (both && it.match && !headSpec) {
+        headSpec = true;
+        const g = document.createElement("div");
+        g.className = "hist-group";
+        g.textContent = "本机规格 " + cloudSpec;
+        root.appendChild(g);
+      }
+      if (both && !it.match && !headOther) {
+        headOther = true;
+        const g = document.createElement("div");
+        g.className = "hist-group";
+        g.textContent = "其他";
+        root.appendChild(g);
+      }
       const row = document.createElement("div");
       row.className = "hist-row" + (i === selected ? " active" : "");
       if (mode === "cloud") {
@@ -217,15 +238,16 @@ window.initHistory = function () {
       items = [];
       selected = -1;
       renderList();
-      $("hist-empty").textContent = "云端历史加载失败";
+      $("hist-empty").textContent = "云端画廊加载失败";
       $("hist-img").classList.add("hidden");
       $("hist-empty").classList.remove("hidden");
-      setStatus($("hist-status"), r.message || "云端历史加载失败", "err");
+      setStatus($("hist-status"), r.message || "云端画廊加载失败", "err");
       return false;
     }
 
     // revalidate: 新数据原位替换, 保持选中(按 jobId 对上); cloudCache 恒存全量
     cloudCache = r.items;
+    cloudSpec = r.spec || "";
     items = favOnly ? r.items.filter((x) => x.fav) : r.items;
     selected = keepId ? items.findIndex((x) => x.jobId === keepId) : -1;
     renderList();
@@ -244,7 +266,7 @@ window.initHistory = function () {
   function setMode(m) {
     mode = m;
     const cloud = m === "cloud";
-    $("hist-toggle").textContent = cloud ? "本地历史" : "云端历史";
+    $("hist-toggle").textContent = cloud ? "本地画廊" : "云端画廊";
     $("hist-modebar").classList.toggle("hidden", !cloud);
     // ③ 按钮文案切换
     $("hist-apply").textContent = cloud ? "召回到本地并应用" : "重新应用这张";
@@ -359,7 +381,7 @@ window.initHistory = function () {
     const it = items[selected];
     if (mode === "cloud") {
       const ok = await confirmBox("删除这张图片？",
-        "将从云端历史移除并清理云端副本(OSS), 删除后无法恢复。本地图库中的副本不受影响。");
+        "将从云端画廊移除并清理云端副本(OSS), 删除后无法恢复。本地图库中的副本不受影响。");
       if (!ok) return;
       try {
         const msg = await B.DeleteCloud(it.jobId);
