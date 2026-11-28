@@ -67,7 +67,8 @@ func (c *Client) ChatJSON(ctx context.Context, system, user string) (string, err
 			{Role: "system", Content: system},
 			{Role: "user", Content: user},
 		},
-		Temperature: 0.6,
+		// 0.6→0.8(2026-11-27 负责人拍板): 单值骨架下组合恒定, 提高文案层随机性防壁纸同质化
+		Temperature: 0.8,
 		// 推理模型思维链与 JSON 输出共用上限: 实测常规约 600, 复杂场景预估 ≤3K; 8192 留足余量
 		MaxTokens:      8192,
 		ResponseFormat: &respFormat{Type: "json_object"},

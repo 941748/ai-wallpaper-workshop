@@ -227,12 +227,14 @@ func (a *API) systemPrompt() string {
 		"湿润慵懒的眼神(alluring gaze, subtle sensuality, intimate cozy mood), 画面留有想象空间; " +
 		"感官刺激止于衣着之内, 任何情况下不得裸体、露点、真正透视装。\n" +
 		"3. 对于矛盾、违和、不合理的维度组合, 在不严重偏离用户偏好的情况下, 自行进行筛选组合、补充，要在 5 个维度下充分发挥想象。\n" +
-		"4. 可自然融入给定语境(最近壁纸记录、漂移事件、节日节气氛围、自定义偏好关键词), 但不得改变组合要素;\n" +
+		"4. 可自然融入给定语境(最近壁纸记录、漂移事件、节日节气氛围、自定义偏好关键词), 但不得改变组合要素; " +
+			"最近壁纸记录每条含组合与画面描述摘要, 专用于去重——新画面必须与最近壁纸明显不同: " +
+			"场景/时间/天气/视角/主体姿态至少换一项, 严禁重复上一张的取景、叙事结构与画面关键词;\n" +
 		"5. 禁止文字/水印/横幅/边框元素; 只输出正向画面描述。\n" +
 		"6. 画面有明确主体时, 主体应位于画面右侧, 以避开桌面图标; 构图明显要求居中时除外。\n" +
 		"7. 写实人像质感与叙事(风格为写实/复古胶片/日系写真且画面含人物时优先遵循): 强调真实皮肤纹理与发丝细节, 忌磨皮塑料感; " +
 		"环境整体低饱和, 唇色作为画面唯一高饱和色点; 镜头偏 85mm 定焦人像感与浅景深; " +
-		"服装倾向浅色系(衬衫/T恤/针织/卫衣/睡裙/百褶裙等), 动作优先安静的\"手与头部互动\"(托腮/撩发/抱头)或无手姿态(闭眼侧卧/直视镜头), 避免高难度手部特写; " +
+		"服装倾向浅色系(衬衫/T恤/针织/卫衣/睡裙/百褶裙/吊带衫/吊带裙/雪纺衫/超短裙/牛仔短裙等), 动作优先安静的\"手与头部互动\"(托腮/撩发/抱头)或无手姿态(闭眼侧卧/直视镜头), 避免高难度手部特写; " +
 		"四肢与手部遵循自然解剖(手臂与腿部比例正常、五指清晰), 忌扭曲残缺; " +
 		"躺卧场景可用俯拍对角线构图; 场景在纯色影棚/卧室床品/沙发/咖啡厅/窗边逆光/户外自然光之间按组合与语境择优；" +
 		"故事感，可以根据要表达的人物的心态，构想当时人物所处的背景和环境（比如：地铁站、路边、湖边、古镇街道、书店、教室、咖啡厅、运动场等）；" +
@@ -251,26 +253,32 @@ func (a *API) userPrompt(userID string, req nextReq, combo map[string]string) st
 		refs = append(refs, d.ID+"("+v.NameCN+"): "+v.Prompt)
 	}
 
+	// 最近壁纸记录: 优先服务端 prompt_records(combo+画面描述摘要), 供 LLM 做画面级去重
+	// (2026-11-27 负责人拍板方案1: 单值骨架组合恒定, 只喂标签会文案雷同); 服务端无记录
+	// (新用户)时退回客户端上送的组合标签。
 	var recent []string
-	for _, r := range req.RecentRounds {
-		if len(recent) >= 10 {
-			break
+	if recs, err := a.st.RecentPrompts(userID, 10); err == nil {
+		for _, rec := range recs {
+			if len(recent) >= 10 {
+				break
+			}
+			var c map[string]string
+			if rec.Combo != "" {
+				_ = json.Unmarshal([]byte(rec.Combo), &c)
+			}
+			entry := comboDesc(c)
+			if pos := strings.TrimSpace(rec.Positive); pos != "" {
+				entry += " / 画面: " + snippet(pos, 160)
+			}
+			recent = append(recent, entry)
 		}
-		recent = append(recent, comboDesc(r.Combo))
 	}
 	if len(recent) == 0 {
-		// 服务端记录兜底
-		if recs, err := a.st.RecentPrompts(userID, 10); err == nil {
-			for _, rec := range recs {
-				if len(recent) >= 10 {
-					break
-				}
-				var c map[string]string
-				if rec.Combo != "" {
-					_ = json.Unmarshal([]byte(rec.Combo), &c)
-				}
-				recent = append(recent, comboDesc(c))
+		for _, r := range req.RecentRounds {
+			if len(recent) >= 10 {
+				break
 			}
+			recent = append(recent, comboDesc(r.Combo))
 		}
 	}
 
