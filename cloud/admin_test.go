@@ -89,3 +89,25 @@ func TestAdminOssStatKPI(t *testing.T) {
 		}
 	}
 }
+
+// TestAdminLLMStatusKPI 系统页大模型卡片(2026-11-28): 无密钥显示"未配置"且不发网络请求;
+// TokenPlanStatus 的解析/鉴权/错误路径见 cloud/llm/client_test.go(httptest)。
+func TestAdminLLMStatusKPI(t *testing.T) {
+	ts := newTestServer(t, "", false)
+	ts.api.adminToken = "adm-test"
+	ts.api.llm = nil // 强制未配置路径(Enabled 对 nil 安全), 避免环境带 key 时测试打真实网络
+
+	r, raw := ts.do(t, "GET", "/admin?token=adm-test", "", nil)
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("admin 应200: %d", r.StatusCode)
+	}
+	if !strings.Contains(string(raw), "大模型连接") {
+		t.Fatal("系统页应有大模型连接卡片")
+	}
+	if !strings.Contains(string(raw), "套餐余额(Credits)") {
+		t.Fatal("系统页应有套餐余额卡片")
+	}
+	if !strings.Contains(string(raw), ">未配置<") {
+		t.Fatal("无密钥时应显示未配置")
+	}
+}

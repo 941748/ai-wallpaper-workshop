@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -152,6 +153,8 @@ code{color:var(--acc)}
 <div class="kpi"><div class="l">出图机代理</div><div class="v" style="font-size:15px">{{.KAgent}}</div></div>
 <div class="kpi"><div class="l">任务调度</div><div class="v" style="font-size:15px">{{.KSched}}</div></div>
 <div class="kpi"><div class="l">配额(LLM 时/天)</div><div class="v" style="font-size:15px">{{.KQuotaL}}</div></div>
+<div class="kpi"><div class="l">大模型连接</div><div class="v" style="font-size:15px">{{.KLLMConn}}</div></div>
+<div class="kpi"><div class="l">套餐余额(Credits)</div><div class="v" style="font-size:15px">{{.KLLMBal}}</div></div>
 <div class="kpi"><div class="l">OSS 存储</div><div class="v" style="font-size:15px">{{.KOss}}</div></div>
 <div class="kpi"><div class="l">OSS 连通</div><div class="v" style="font-size:15px">{{.KOssLink}}</div></div>
 </div>
@@ -752,6 +755,41 @@ func (a *API) handleAdmin(w http.ResponseWriter, r *http.Request) {
 	qQueued, qRunning, _ := a.st.JobCounts()
 	data["KSched"] = fmt.Sprintf("%s · 待领%d 渲染中%d", a.schedStatusText(), qQueued, qRunning)
 	data["KQuotaL"] = fmt.Sprintf("%d / %d", a.llmHour, a.llmDay)
+	// 大模型状态(2026-11-28): 面板加载即实测 Token Plan 端点 —— 连接与余额是同一次请求
+	// (官方 credits-get: GET /platform/token_plan, tp- key 专用), 与 OSS 连通卡同模式。
+	if !a.llm.Enabled() {
+		data["KLLMConn"], data["KLLMBal"] = "未配置", "—"
+	} else {
+		tLLM := time.Now()
+		tctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+		tp, err := a.llm.TokenPlanStatus(tctx)
+		cancel()
+		if err != nil {
+			msg := err.Error()
+			if len(msg) > 24 {
+				msg = msg[:24] + "…"
+			}
+			data["KLLMConn"] = "失败: " + msg
+			data["KLLMBal"] = "—"
+		} else {
+			data["KLLMConn"] = fmt.Sprintf("正常 · %dms", time.Since(tLLM).Milliseconds())
+			total, rem := tp.Quota.TotalCredits, tp.Quota.RemainingCredits
+			pct := 0.0
+			if total > 0 {
+				pct = float64(rem) / float64(total) * 100
+			}
+			end := tp.Period.EndAt
+			if len(end) >= 10 {
+				end = end[:10]
+			}
+			renew := "续费关"
+			if tp.AutoRenew {
+				renew = "续费开"
+			}
+			data["KLLMBal"] = fmt.Sprintf("%.1f%% · %d/%d亿 · 至%s · %s",
+				pct, rem/100000000, total/100000000, end, renew)
+		}
+	}
 	// OSS 连通: 与存储卡共用同一次 GetBucketStat(页面加载即实测一次网络往返)
 	tOss := time.Now()
 	if storage, objects, err := ossBucketStat(); err == nil {
