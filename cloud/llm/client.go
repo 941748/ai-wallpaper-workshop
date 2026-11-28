@@ -30,6 +30,54 @@ func New(base, key, model string) *Client {
 	}
 }
 
+// TokenPlanInfo Token Plan 套餐余量(官方 credits-get 端点, tp- key 专用, 2026-11-28 接入看板)。
+type TokenPlanInfo struct {
+	Object   string `json:"object"`
+	PlanCode string `json:"plan_code"`
+	Period   struct {
+		StartAt string `json:"start_at"`
+		EndAt   string `json:"end_at"`
+	} `json:"period"`
+	Quota struct {
+		TotalCredits     int64 `json:"total_credits"`
+		UsedCredits      int64 `json:"used_credits"`
+		RemainingCredits int64 `json:"remaining_credits"`
+	} `json:"quota"`
+	AutoRenew bool `json:"auto_renew"`
+}
+
+// TokenPlanStatus 查询套餐余量: GET {Base}/platform/token_plan。
+// 一次请求同时验证连通性与余额; 调用方用短超时(看板页面加载即实测, 与 OSS 连通卡同模式)。
+// 错误信息不含密钥(HTTP 层不回显请求头, 上游错误体为固定文案)。
+func (c *Client) TokenPlanStatus(ctx context.Context) (*TokenPlanInfo, error) {
+	if !c.Enabled() {
+		return nil, fmt.Errorf("未配置 LLM 密钥")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.Base+"/platform/token_plan", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Key)
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
+	if resp.StatusCode != http.StatusOK {
+		msg := strings.TrimSpace(string(body))
+		if len(msg) > 120 {
+			msg = msg[:120] + "..."
+		}
+		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, msg)
+	}
+	var info TokenPlanInfo
+	if err := json.Unmarshal(body, &info); err != nil {
+		return nil, fmt.Errorf("响应解析失败: %w", err)
+	}
+	return &info, nil
+}
+
 // Enabled 未配置密钥时禁用 LLM(服务端回退规则引擎)。
 func (c *Client) Enabled() bool { return c != nil && c.Key != "" && c.Base != "" }
 
