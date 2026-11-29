@@ -202,7 +202,7 @@ data class AndroidLatestResp(
 
 /** 云端 API 客户端: 统一 envelope 解析与 Bearer 鉴权; 调用均为挂起函数(IO 线程执行)。 */
 object Api {
-    const val BASE = "https://www.cybermesh.space"
+    const val BASE = "http://223.4.146.76" // 2026-11-29 数据链路切杭州(测试期 http, 备案后换正式域名)
     val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
     private val mediaJson = "application/json; charset=utf-8".toMediaType()
     private val client = OkHttpClient.Builder()
