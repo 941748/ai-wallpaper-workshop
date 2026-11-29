@@ -17,12 +17,16 @@ import (
 const (
 	// DefaultCloudURL 默认云端服务地址(官方云端, 界面不展示);
 	// 自部署/更换服务商时修改此常量或用户 config.json 的 cloud_url 即可。
-	DefaultCloudURL     = "https://www.cybermesh.space"
+	// 2026-11-29 数据链路调整: 切杭州直连(测试期 http, 备案后换正式域名+https)。
+	DefaultCloudURL     = "http://223.4.146.76"
 	DefaultIntervalHour = 1
 	DefaultAskDays      = 3 // 满意度回访默认周期(天)
 	TaskName            = "AIWallpaper"
 	AppNameCN           = "AI 壁纸工坊"
 )
+
+// legacyCloudURLs 历史官方默认地址(数据链路迁移用): Load 命中即跟随 DefaultCloudURL。
+var legacyCloudURLs = []string{"https://www.cybermesh.space"}
 
 // AskLadder 回访记忆曲线阶梯(天)。
 // 设计目的: "尽量少打扰"但不让用户遗忘产品存在感——唤醒节律前密后疏, 90 天封顶(每季度一次的底线节律)。
@@ -137,6 +141,13 @@ func Load(dir string) (*Config, error) {
 	}
 	if cfg.CloudURL == "" {
 		cfg.CloudURL = DefaultCloudURL
+	}
+	// 官方默认地址迁移: 命中历史官方地址的跟随新默认(自定义 cloud_url 的自部署用户不动)。
+	for _, legacy := range legacyCloudURLs {
+		if cfg.CloudURL == legacy {
+			cfg.CloudURL = DefaultCloudURL
+			break
+		}
 	}
 	if cfg.Satisfaction.IntervalDays <= 0 {
 		cfg.Satisfaction.IntervalDays = DefaultAskDays
