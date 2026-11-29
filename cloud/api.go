@@ -140,6 +140,13 @@ func (a *API) requireUser(w http.ResponseWriter, r *http.Request) (*store.User, 
 		return nil, false
 	}
 	_ = a.st.TouchUser(u.UserID)
+	// 方案B: 请求头随行刷新设备版本(条件更新同版本零写入; 头缺失=旧客户端/出图机, 跳过)。
+	// 覆盖所有鉴权端点——出图/补池/历史等任意请求都会把看板版本带到最新。
+	if dev := r.Header.Get("X-Device"); dev != "" {
+		if ver := r.Header.Get("X-App-Version"); ver != "" {
+			_ = a.st.UpdateDeviceAppVer(dev, u.UserID, ver)
+		}
+	}
 	return u, true
 }
 

@@ -205,9 +205,26 @@ object Api {
     const val BASE = "http://223.4.146.76" // 2026-11-29 数据链路切杭州(测试期 http, 备案后换正式域名)
     val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
     private val mediaJson = "application/json; charset=utf-8".toMediaType()
+
+    // 方案B: 会话加载后注入设备身份, 拦截器随每请求上报——看板设备版本随请求刷新
+    // (此前只在注册/配对/设置页上报, 升级后版本不更新)。
+    @Volatile private var identityDevice: String = ""
+    @Volatile private var identityVersion: String = ""
+
+    fun setIdentity(device: String, version: String) {
+        identityDevice = device
+        identityVersion = version
+    }
+
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
+        .addInterceptor { chain ->
+            val b = chain.request().newBuilder()
+            if (identityDevice.isNotEmpty()) b.header("X-Device", identityDevice)
+            if (identityVersion.isNotEmpty()) b.header("X-App-Version", identityVersion)
+            chain.proceed(b.build())
+        }
         .build()
 
     private inline fun <reified T> call(method: String, path: String, token: String? = null, jsonBody: String? = null): T {

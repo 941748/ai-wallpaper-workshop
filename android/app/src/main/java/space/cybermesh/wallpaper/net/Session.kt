@@ -51,6 +51,8 @@ class Session(private val ctx: Context) {
             token = prefs[KEY_TOKEN] ?: "",
             deviceId = device,
         )
+        // 方案B: 注入设备身份供 Api 拦截器随每请求上报(版本随请求刷新看板)。
+        Api.setIdentity(device, deviceInfo().appVersion)
     }
 
     suspend fun save(userId: String, token: String) {

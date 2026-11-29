@@ -1430,3 +1430,57 @@ func readAll(resp *http.Response) []byte {
 	_, _ = buf.ReadFrom(resp.Body)
 	return buf.Bytes()
 }
+
+// TestDeviceVersionHeaderRefresh 方案B: 鉴权请求带 X-Device/X-App-Version 头时
+// 随请求刷新 devices.app_version; 不带头(旧客户端/出图机)不受影响。
+func TestDeviceVersionHeaderRefresh(t *testing.T) {
+	ts := newTestServer(t, "", false)
+	uid, tok := ts.register(t)
+	if err := ts.st.UpsertDeviceAttrs(store.DeviceAttr{
+		Device: "pc-ver", UserID: uid, Type: "pc", AppVer: "1.2.12",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ver := func() string {
+		rows, err := ts.st.AdminDeviceRows(100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range rows {
+			if r.Device == "pc-ver" && r.UserID == uid {
+				return r.AppVer
+			}
+		}
+		t.Fatal("设备行缺失")
+		return ""
+	}
+	if ver() != "1.2.12" {
+		t.Fatalf("初始版本: %s", ver())
+	}
+	// 带头的鉴权请求 → 版本随请求刷新(任意端点皆可, 此处用轻量 GET)
+	req, err := http.NewRequest("GET", ts.srv.URL+"/api/v1/devices", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("X-Device", "pc-ver")
+	req.Header.Set("X-App-Version", "1.2.13")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("devices/list 应200, got %d", resp.StatusCode)
+	}
+	if ver() != "1.2.13" {
+		t.Fatalf("带头请求后版本应=1.2.13, got %s", ver())
+	}
+	// 不带头的请求 → 版本不动
+	if _, raw := ts.do(t, "GET", "/api/v1/devices", tok, nil); len(raw) == 0 {
+		t.Fatal("空响应")
+	}
+	if ver() != "1.2.13" {
+		t.Fatalf("无头请求不应改版本, got %s", ver())
+	}
+}

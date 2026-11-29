@@ -19,6 +19,7 @@ import (
 	"wallpaper/internal/backend"
 	"wallpaper/internal/policy"
 	"wallpaper/internal/signals"
+	"wallpaper/internal/version"
 )
 
 // MetaTimeout 云端元数据交互超时(绝不阻塞换壁纸主线)。
@@ -148,6 +149,12 @@ func (c *Client) auth(req *http.Request) {
 	if c.UserID != "" {
 		req.Header.Set("X-User-Id", c.UserID)
 	}
+	// 方案B: 每请求携带设备与版本头, 服务端在鉴权处据此随请求刷新 devices.app_version
+	// (此前版本只在注册/配对/设置页上报, 升级后看板版本不更新)。
+	if c.Device != "" {
+		req.Header.Set("X-Device", c.Device)
+	}
+	req.Header.Set("X-App-Version", version.Version)
 }
 
 // ---------- 注册与健康 ----------

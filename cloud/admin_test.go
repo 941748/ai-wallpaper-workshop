@@ -1,10 +1,13 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"wallpaper/cloud/store"
 )
 
 // TestAdminPanelProxy P3 面板/调度分离: cloud 侧管理路由反代面板进程(200);
@@ -109,5 +112,79 @@ func TestAdminLLMStatusKPI(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), ">未配置<") {
 		t.Fatal("无密钥时应显示未配置")
+	}
+}
+
+// TestAdminUserDetail 五主题·用户详情抽屉: 身份/设备(带last_seen)/配额/画像Top 组装正确;
+// 无 token 404, 不存在的用户 404。
+func TestAdminUserDetail(t *testing.T) {
+	ts := newTestServer(t, "", false)
+	ts.api.adminToken = "adm-test"
+	uid, _ := ts.register(t)
+	if err := ts.st.UpsertDeviceAttrs(store.DeviceAttr{
+		Device: "pc-d1", UserID: uid, Type: "pc", Model: "TestPC",
+		AppVer: "1.2.13", ScreenW: 2560, ScreenH: 1440,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 无 token → 404
+	r, _ := ts.do(t, "GET", "/api/v1/admin/users/"+uid+"/detail", "", nil)
+	if r.StatusCode != http.StatusNotFound {
+		t.Fatalf("无token应404, got %d", r.StatusCode)
+	}
+	// 带 token → 200 且字段齐
+	r, raw := ts.do(t, "GET", "/api/v1/admin/users/"+uid+"/detail?token=adm-test", "", nil)
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("detail 应200: %d %s", r.StatusCode, raw)
+	}
+	var env struct {
+		Success bool `json:"success"`
+		Data    struct {
+			User struct {
+				ID      string `json:"id"`
+				Prompts int64  `json:"prompts"`
+			} `json:"user"`
+			Quota struct {
+				GenHour int `json:"gen_hour"`
+			} `json:"quota"`
+			Devices []struct {
+				Device string `json:"device"`
+				Ver    string `json:"ver"`
+			} `json:"devices"`
+			Images []map[string]any `json:"images"`
+			Jobs   []map[string]any `json:"jobs"`
+			Events []map[string]any `json:"events"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &env); err != nil {
+		t.Fatalf("JSON 解析失败: %v", err)
+	}
+	if !env.Success || env.Data.User.ID != uid {
+		t.Fatalf("身份字段: %+v", env.Data)
+	}
+	if env.Data.Quota.GenHour <= 0 {
+		t.Fatalf("配额上限应>0: %+v", env.Data.Quota)
+	}
+	var found *struct {
+		Device string `json:"device"`
+		Ver    string `json:"ver"`
+	}
+	for i := range env.Data.Devices {
+		if env.Data.Devices[i].Device == "pc-d1" {
+			found = &env.Data.Devices[i]
+		}
+	}
+	if found == nil || found.Ver != "1.2.13" {
+		t.Fatalf("设备行应含 pc-d1/1.2.13: %+v", env.Data.Devices)
+	}
+	if env.Data.Images == nil || env.Data.Jobs == nil || env.Data.Events == nil {
+		t.Fatalf("数组字段不应为 nil: images=%v jobs=%v events=%v",
+			env.Data.Images, env.Data.Jobs, env.Data.Events)
+	}
+	// 不存在的用户 → 404
+	r2, _ := ts.do(t, "GET", "/api/v1/admin/users/u_ghost/detail?token=adm-test", "", nil)
+	if r2.StatusCode != http.StatusNotFound {
+		t.Fatalf("幽灵用户应404, got %d", r2.StatusCode)
 	}
 }
