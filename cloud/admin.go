@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -44,6 +46,8 @@ h2{font-size:13px;color:var(--muted);margin:22px 0 10px;font-weight:600}
 .kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 16px;min-width:118px}
 .kpi .v{font-size:20px;font-weight:700;margin-top:3px}
 .kpi .l{font-size:12px;color:var(--muted)}
+.kpi .d{font-size:11px;color:#64748b;margin-top:2px}
+.kpi .d.up{color:#4ade80}.kpi .d.down{color:#f87171}
 .charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(430px,1fr));gap:12px}
 .chart{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
 .chart h3{margin:0 0 4px;font-size:13px;color:var(--muted);font-weight:600}
@@ -55,61 +59,124 @@ th{background:#243447;color:var(--muted);font-weight:600;position:sticky;top:0;z
 tr:last-child td{border-bottom:none}
 tbody tr:hover{background:#1a2740}
 code{color:var(--acc)}
-.p{white-space:pre-wrap;word-break:break-all;max-width:440px}
 .mut{color:#64748b}.top{color:#4ade80}.bad{color:#f87171}
+.lights{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.light{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 15px;font-size:12.5px;display:flex;align-items:center;gap:8px}
+.light::before{content:'';width:9px;height:9px;border-radius:50%;flex:none}
+.light.ok::before{background:#4ade80}
+.light.warn::before{background:#fbbf24}
+.light.bad::before{background:#f87171}
+a.lnk{color:var(--acc);cursor:pointer;text-decoration:none}
+a.lnk:hover{text-decoration:underline}
+.drawer{position:fixed;top:0;right:-580px;width:560px;max-width:96vw;height:100vh;background:var(--card);border-left:1px solid var(--line);z-index:50;overflow:auto;transition:right .18s ease;padding:18px 22px}
+.drawer.show{right:0}
+.drawer .x{position:absolute;top:12px;right:16px;background:none;border:none;color:var(--muted);font-size:20px;cursor:pointer}
+.drawer h3{margin:0 40px 2px 0;font-size:15px;word-break:break-all}
+.drawer .sub{font-size:12px;color:var(--muted)}
+.dsec{margin-top:16px}
+.dsec h4{margin:0 0 7px;font-size:12px;color:var(--muted);font-weight:600;letter-spacing:.4px}
+.dsec table{background:var(--bg);border-radius:8px;overflow:hidden}
+.thumbs{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}
+.thumbs img{width:100%;height:78px;object-fit:cover;border-radius:6px;background:#0f172a;border:1px solid var(--line)}
+.thumbs .ph{height:78px;display:flex;align-items:center;justify-content:center;font-size:11px;color:#64748b;border:1px dashed var(--line);border-radius:6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:3px 11px;font-size:12px}
+.chip.dim{color:#64748b}
+.loading{color:var(--muted);font-size:13px;padding:30px 0;text-align:center}
 </style></head><body>
 <header>
 <h1>{{.App}} 云服务 · v{{.Version}} · 管理看板</h1>
 <nav>
 <button class="on" data-t="ov">概览</button>
 <button data-t="us">用户</button>
-<button data-t="pf">偏好分析</button>
-<button data-t="gn">出图</button>
-<button data-t="sy">系统</button>
+<button data-t="op">运营</button>
+<button data-t="gn">内容</button>
+<button data-t="sy">运维</button>
 </nav>
 </header>
 <main>
 
 <section id="ov" class="on">
+<div class="lights">
+{{range .Lights}}<span class="light {{.State}}">{{.Name}} · {{.Text}}</span>{{end}}
+</div>
 <div class="kpis">
 <div class="kpi"><div class="l">总用户</div><div class="v">{{.KUsers}}</div></div>
 <div class="kpi"><div class="l">7 日新增</div><div class="v">{{.KNew7}}</div></div>
-<div class="kpi"><div class="l">今日出图</div><div class="v">{{.KTodayGen}}</div></div>
-<div class="kpi"><div class="l">今日成功</div><div class="v">{{.KTodayOK}}</div></div>
+<div class="kpi"><div class="l">今日出图</div><div class="v">{{.KTodayGen}}</div><div class="d {{.KTodayGenCls}}">{{.KTodayGenD}}</div></div>
+<div class="kpi"><div class="l">今日成功</div><div class="v">{{.KTodayOK}}</div><div class="d {{.KTodayOKCls}}">{{.KTodayOKD}}</div></div>
 <div class="kpi"><div class="l">出图成功率</div><div class="v">{{.KRate}}</div></div>
-<div class="kpi"><div class="l">官网 PV</div><div class="v">{{.KPV}}</div></div>
-<div class="kpi"><div class="l">官网 UV</div><div class="v">{{.KUV}}</div></div>
-<div class="kpi"><div class="l">客户端下载</div><div class="v">{{.KDL}}</div></div>
-<div class="kpi"><div class="l">APK 下载</div><div class="v">{{.KApkDL}}</div></div>
-<div class="kpi"><div class="l">图片下载</div><div class="v">{{.KImgDL}}</div></div>
+<div class="kpi"><div class="l">今日图片下载</div><div class="v">{{.KTodayImgDL}}</div><div class="d {{.KTodayImgDLCls}}">{{.KTodayImgDLD}}</div></div>
 </div>
-<h2>趋势</h2>
+<h2>每日出图(近 30 天)</h2>
 <div class="charts">
-<div class="chart"><h3>每日出图(近 30 天, 全站聚合)</h3><div class="box" id="cGen"></div></div>
-<div class="chart"><h3>用户增长(累计)</h3><div class="box" id="cGrow"></div></div>
-<div class="chart"><h3>官网访问(近 30 天)</h3><div class="box" id="cSite"></div></div>
+<div class="chart"><div class="box" id="cGen"></div></div>
 </div>
+<h2>异常区 · 最近失败任务({{len .FailRows}})</h2>
+{{if .FailRows}}
+<div class="scroll"><table>
+<tr><th>失败时间</th><th>job_id</th><th>kind</th><th>error</th></tr>
+{{range .FailRows}}<tr><td>{{.At}}</td><td><code>{{.JobID}}</code></td><td>{{.Kind}}</td><td class="bad">{{.Error}}</td></tr>{{end}}
+</table></div>
+{{else}}
+<p class="note" style="color:#4ade80">✓ 近期无失败任务</p>
+{{end}}
 </section>
 
 <section id="us">
-<h2>用户偏好画像({{len .UserRows}})</h2>
-<p class="note">风格包=画像 packs 字段(空=旧档未设置按权重推断); 五维 Top=画像中未点踩的最高权重标签(并列全显, 最多 5 个); 点踩数=避让清单词条数。按最近出图倒序。</p>
+<h2>用户({{len .UserRows}}) · 点「详情」看单用户 360°</h2>
+<p class="note">设备 / 配额 / 画像偏好 / 出图缩略图 / 任务流水 / 访问 IP 全在详情抽屉; 按最近出图倒序。</p>
 <div class="scroll"><table>
-<tr><th>user_id</th><th>绑定设备</th><th>注册</th><th>最近出图</th><th>出图数</th><th>风格包</th><th>风格 Top</th><th>题材 Top</th><th>色调 Top</th><th>情绪 Top</th><th>构图 Top</th><th>点踩</th><th>操作</th></tr>
+<tr><th>user_id</th><th>设备</th><th>注册</th><th>最近出图</th><th>出图数</th><th>操作</th></tr>
 {{range .UserRows}}<tr>
 <td><code>{{.UserID}}</code>{{if .Disabled}} <span class="bad">禁用</span>{{end}}</td>
 <td>{{.DevN}}</td>
 <td>{{.CreatedAt}}</td><td>{{if .LastAt}}{{.LastAt}}{{else}}<span class="mut">—</span>{{end}}</td>
-<td>{{.PromptCount}}</td><td>{{.PackCN}}</td>
-<td class="top">{{.Style}}</td><td class="top">{{.Subject}}</td><td class="top">{{.Palette}}</td><td class="top">{{.Mood}}</td><td class="top">{{.Comp}}</td>
-<td>{{if .DislikeN}}<span class="bad">{{.DislikeN}}</span>{{else}}0{{end}}</td>
-<td><a href="javascript:void 0" class="bad" style="cursor:pointer" data-uid="{{.UserID}}" onclick="delUser(this.dataset.uid, this)">删除</a></td>
+<td>{{.PromptCount}}</td>
+<td><a class="lnk" onclick="openUser('{{.UserID}}')">详情</a> &nbsp; <a href="javascript:void 0" class="bad" style="cursor:pointer" data-uid="{{.UserID}}" onclick="delUser(this.dataset.uid, this)">删除</a></td>
 </tr>{{end}}
 </table></div>
 </section>
 
-<section id="pf">
-<h2>偏好分析(优化方向)</h2>
+<section id="op">
+<h2>运营 · 流量与增长</h2>
+<div class="kpis">
+<div class="kpi"><div class="l">官网 PV(累计)</div><div class="v">{{.KPV}}</div></div>
+<div class="kpi"><div class="l">官网 UV(累计)</div><div class="v">{{.KUV}}</div></div>
+<div class="kpi"><div class="l">客户端下载(累计)</div><div class="v">{{.KDL}}</div></div>
+<div class="kpi"><div class="l">APK 下载(累计)</div><div class="v">{{.KApkDL}}</div></div>
+<div class="kpi"><div class="l">图片下载(累计)</div><div class="v">{{.KImgDL}}</div></div>
+</div>
+<div class="charts" style="margin-top:12px">
+<div class="chart"><h3>用户增长(累计)</h3><div class="box" id="cGrow"></div></div>
+<div class="chart"><h3>官网访问(近 30 天)</h3><div class="box" id="cSite"></div></div>
+<div class="chart"><h3>客户端版本分布 · PC(按设备数)</h3><div class="box" id="cVerPC"></div></div>
+<div class="chart"><h3>客户端版本分布 · 安卓(按设备数)</h3><div class="box" id="cVerAndroid"></div></div>
+</div>
+<h2>最近访问事件({{len .SiteEvents}}, 含 IP)</h2>
+<div class="scroll"><table>
+<tr><th>时间</th><th>类型</th><th>IP</th><th>标识(哈希/user)</th></tr>
+{{range .SiteEvents}}<tr><td>{{.TS}}</td><td>{{.Kind}}</td><td>{{.IP}}</td><td><code>{{.IPh}}</code></td></tr>{{end}}
+</table></div>
+</section>
+
+<section id="gn">
+<h2>出图统计</h2>
+<div class="charts">
+<div class="chart"><h3>每日出图按来源(近 30 天: 池缓冲 / 直出)</h3><div class="box" id="cSrc"></div></div>
+<div class="chart"><h3>分辨率 Top10(近 30 天成功)</h3><div class="box" id="cRes"></div></div>
+</div>
+<h2>最近出图记录({{len .Prompts}})</h2>
+<div class="scroll"><table>
+<tr><th>时间</th><th>user</th><th>来源</th><th>工作流</th><th>尺寸</th><th>成功</th></tr>
+{{range .Prompts}}<tr><td>{{.At}}</td><td><code>{{.User}}</code></td><td>{{.Source}}</td><td>{{.WorkflowID}}</td><td>{{.W}}x{{.H}}</td><td>{{.Success}}</td></tr>{{end}}
+</table></div>
+<h2>最近漂移/评价事件({{len .Signals}})</h2>
+<div class="scroll"><table>
+<tr><th>时间</th><th>user</th><th>类型</th><th>详情</th></tr>
+{{range .Signals}}<tr><td>{{.At}}</td><td><code>{{.User}}</code></td><td>{{.Type}}</td><td>{{.Detail}}</td></tr>{{end}}
+</table></div>
+<h2>偏好分析(声明 vs 实际)</h2>
 <p class="note">声明=画像快照(用户显式选择, 全部用户聚合); 实际=近 30 天成功出图的组合频次(一图一包采样结果); 点踩=避让清单跨用户计数。</p>
 <div class="charts">
 <div class="chart"><h3>风格包用户分布(声明)</h3><div class="box" id="cPacks"></div></div>
@@ -127,41 +194,22 @@ code{color:var(--acc)}
 </div>
 </section>
 
-<section id="gn">
-<h2>出图统计</h2>
-<div class="charts">
-<div class="chart"><h3>每日出图按来源(近 30 天: 池缓冲 / 直出)</h3><div class="box" id="cSrc"></div></div>
-<div class="chart"><h3>分辨率 Top10(近 30 天成功)</h3><div class="box" id="cRes"></div></div>
-</div>
-<h2>最近出图记录(20, 提示词完整)</h2>
-<div class="scroll"><table>
-<tr><th>时间</th><th>user</th><th>来源</th><th>工作流</th><th>尺寸</th><th>成功</th><th>正向提示词(完整)</th><th>负向提示词(完整)</th></tr>
-{{range .Prompts}}<tr><td>{{.At}}</td><td><code>{{.User}}</code></td><td>{{.Source}}</td><td>{{.WorkflowID}}</td><td>{{.W}}x{{.H}}</td><td>{{.Success}}</td><td class="p">{{.Positive}}</td><td class="p">{{.Negative}}</td></tr>{{end}}
-</table></div>
-<h2>最近漂移/评价事件(30)</h2>
-<div class="scroll"><table>
-<tr><th>时间</th><th>user</th><th>类型</th><th>详情</th></tr>
-{{range .Signals}}<tr><td>{{.At}}</td><td><code>{{.User}}</code></td><td>{{.Type}}</td><td>{{.Detail}}</td></tr>{{end}}
-</table></div>
-</section>
-
 <section id="sy">
 <div class="kpis">
 <div class="kpi"><div class="l">schema 版本</div><div class="v">{{.KSchema}}</div></div>
+<div class="kpi"><div class="l">数据库大小</div><div class="v" style="font-size:16px">{{.KDB}}</div></div>
 <div class="kpi"><div class="l">预生成池(就绪/总)</div><div class="v">{{.KPregen}}</div></div>
 <div class="kpi"><div class="l">配额(出图 时/天)</div><div class="v" style="font-size:15px">{{.KQuotaG}}</div></div>
+<div class="kpi"><div class="l">配额(LLM 时/天)</div><div class="v" style="font-size:15px">{{.KQuotaL}}</div></div>
 <div class="kpi"><div class="l">出图机代理</div><div class="v" style="font-size:15px">{{.KAgent}}</div></div>
 <div class="kpi"><div class="l">任务调度</div><div class="v" style="font-size:15px">{{.KSched}}</div></div>
-<div class="kpi"><div class="l">配额(LLM 时/天)</div><div class="v" style="font-size:15px">{{.KQuotaL}}</div></div>
 <div class="kpi"><div class="l">大模型连接</div><div class="v" style="font-size:15px">{{.KLLMConn}}</div></div>
 <div class="kpi"><div class="l">套餐余额(Credits)</div><div class="v" style="font-size:15px">{{.KLLMBal}}</div></div>
 <div class="kpi"><div class="l">OSS 存储</div><div class="v" style="font-size:15px">{{.KOss}}</div></div>
 <div class="kpi"><div class="l">OSS 连通</div><div class="v" style="font-size:15px">{{.KOssLink}}</div></div>
 </div>
 <h2>用量(近 7 天)</h2>
-<div class="charts"><div class="chart"><h3>LLM / 出图 调用次数</h3><div class="box" id="cUsage"></div></div>
-<div class="chart"><h3>客户端版本分布 · PC(按设备数)</h3><div class="box" id="cVerPC"></div></div>
-<div class="chart"><h3>客户端版本分布 · 安卓(按设备数)</h3><div class="box" id="cVerAndroid"></div></div></div>
+<div class="charts"><div class="chart"><h3>LLM / 出图 调用次数</h3><div class="box" id="cUsage"></div></div></div>
 <h2>设备({{len .Devices}}, 注册/配对上报)</h2>
 <div class="scroll"><table>
 <tr><th>device</th><th>类型</th><th>型号/系统</th><th>应用版本</th><th>屏幕</th><th>user</th><th>时间</th></tr>
@@ -175,14 +223,15 @@ code{color:var(--acc)}
 <tr><th>job_id</th><th>kind</th><th>priority</th><th>status</th><th>error</th></tr>
 {{range .Jobs}}<tr><td><code>{{.JobID}}</code></td><td>{{.Kind}}</td><td>{{.Priority}}</td><td>{{.Status}}</td><td>{{.Error}}</td></tr>{{end}}
 </table></div>
-<h2>最近官网访问事件(20, 含 IP)</h2>
-<div class="scroll"><table>
-<tr><th>时间</th><th>类型</th><th>IP</th><th>标识(哈希/user)</th></tr>
-{{range .SiteEvents}}<tr><td>{{.TS}}</td><td>{{.Kind}}</td><td>{{.IP}}</td><td><code>{{.IPh}}</code></td></tr>{{end}}
-</table></div>
 </section>
 
 </main>
+
+<div class="drawer" id="drawer">
+<button class="x" onclick="closeUser()" title="关闭">&times;</button>
+<div id="drawer-body"><div class="loading">加载中…</div></div>
+</div>
+
 <script src="/admin/echarts.min.js"></script>
 <script>
 const D = {{.DataJS}};
@@ -228,10 +277,21 @@ function drawOv() {
     {name:'出图', data:g.map(r=>r[1]), area:true},
     {name:'成功', data:g.map(r=>r[2])}
   ]);
+}
+function drawOp() {
   const gr = D.growth || [];
   let acc = 0;
   const cum = gr.map(r=>(acc += r[1]));
   lineChart('cGrow', gr.map(r=>r[0]), [{name:'累计用户', data:cum, area:true}]);
+  const st = D.site_daily || [];
+  lineChart('cSite', st.map(r=>r[0]), [
+    {name:'PV', data:st.map(r=>r[1])},
+    {name:'UV', data:st.map(r=>r[2]), area:true},
+    {name:'客户端下载', data:st.map(r=>r[3])}
+  ]);
+  hbar('cVerPC', D.verpc || [], ACC[4]);
+  hbar('cVerAndroid', D.verandroid || [], ACC[4]);
+}
 
 // delUser 删除身份: 第一次确认 → 有数据时服务端回 need_force → 第二次强文案确认 → force 重发
 async function delUser(uid, el) {
@@ -256,13 +316,78 @@ async function postDelUser(uid, force) {
     return await resp.json();
   } catch (e) { return null; }
 }
-  const st = D.site_daily || [];
-  lineChart('cSite', st.map(r=>r[0]), [
-    {name:'PV', data:st.map(r=>r[1])},
-    {name:'UV', data:st.map(r=>r[2]), area:true},
-    {name:'客户端下载', data:st.map(r=>r[3])}
-  ]);
+
+// ---- 用户详情抽屉(单用户 360°: 设备/配额/画像/出图/任务/IP) ----
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function closeUser(){ document.getElementById('drawer').classList.remove('show'); }
+async function openUser(uid) {
+  const dr = document.getElementById('drawer');
+  const body = document.getElementById('drawer-body');
+  body.innerHTML = '<div class="loading">加载中…</div>';
+  dr.classList.add('show');
+  let d;
+  try {
+    const r = await fetch('/api/v1/admin/users/' + encodeURIComponent(uid) + '/detail' + location.search);
+    const j = await r.json();
+    if (!j.success) throw new Error(j.error || 'load fail');
+    d = j.data;
+  } catch (e) { body.innerHTML = '<div class="loading bad">加载失败: ' + esc(e.message) + '</div>'; return; }
+  const u = d.user;
+  let h = '<h3>' + esc(u.id) + (u.disabled ? ' <span class="bad">禁用</span>' : '') + '</h3>';
+  h += '<div class="sub">注册 ' + esc(u.created) + ' · 最后活跃 ' + esc(u.active || '—') +
+       ' · 客户端 ' + esc(u.ver || '未上报') + ' · 出图 ' + u.prompts + ' 张 · 最近出图 ' + esc(u.last_prompt || '—') + '</div>';
+  h += '<div class="dsec"><h4>画像与偏好</h4><div class="chips">' +
+       '<span class="chip">风格包: ' + esc(u.packs) + '</span>' +
+       Object.entries(u.tops || {}).map(([k,v])=>'<span class="chip">'+esc(k)+': '+esc(v)+'</span>').join('') +
+       (u.dislikes && u.dislikes.length ? '<span class="chip dim">点踩: ' + esc(u.dislikes.join('、')) + '</span>' : '') +
+       '</div></div>';
+  h += '<div class="dsec"><h4>配额(今日 已用/上限)</h4><div class="chips">' +
+       '<span class="chip">出图(PC) ' + d.quota.g_h + '/' + d.quota.gen_hour + ' 时 · ' + d.quota.g_d + '/' + d.quota.gen_day + ' 天</span>' +
+       '<span class="chip">LLM(PC) ' + d.quota.l_h + '/' + d.quota.llm_hour + ' 时 · ' + d.quota.l_d + '/' + d.quota.llm_day + ' 天</span>' +
+       ((d.quota.ag_d > 0 || d.quota.ag_h > 0) ? '<span class="chip dim">出图(安卓) ' + d.quota.ag_h + ' 时 · ' + d.quota.ag_d + ' 天</span>' : '') +
+       '</div></div>';
+  h += '<div class="dsec"><h4>设备(' + (d.devices||[]).length + ')</h4>';
+  if (d.devices && d.devices.length) {
+    h += '<table><tr><th>设备</th><th>型号/系统</th><th>版本</th><th>屏幕</th><th>最后活跃</th></tr>';
+    for (const v of d.devices) {
+      h += '<tr><td><code>' + esc(v.device) + '</code>' + (v.type ? ' <span class="mut">' + esc(v.type) + '</span>' : '') + '</td>' +
+           '<td>' + esc(v.model || '—') + (v.os ? ' ' + esc(v.os) + ' ' + esc(v.osv) : '') + '</td>' +
+           '<td>' + (v.ver ? esc(v.ver) : '<span class="mut">—</span>') + '</td>' +
+           '<td>' + (v.screen ? esc(v.screen) : '<span class="mut">—</span>') + '</td>' +
+           '<td>' + esc(v.last || '—') + '</td></tr>';
+    }
+    h += '</table>';
+  } else { h += '<div class="mut">无登记设备</div>'; }
+  h += '</div>';
+  h += '<div class="dsec"><h4>出图预览(近 ' + ((d.images||[]).length) + ')</h4><div class="thumbs">';
+  if (d.images && d.images.length) {
+    for (const im of d.images) {
+      if (im.thumb) h += '<img src="' + esc(im.thumb) + '" loading="lazy" title="' + esc(im.at + ' ' + im.w + 'x' + im.h + (im.fav ? ' ♥' : '')) + '">';
+      else h += '<div class="ph">本地图</div>';
+    }
+  } else { h += '<div class="mut">暂无出图</div>'; }
+  h += '</div></div>';
+  h += '<div class="dsec"><h4>任务流水(近 ' + ((d.jobs||[]).length) + ')</h4>';
+  if (d.jobs && d.jobs.length) {
+    h += '<table><tr><th>时间</th><th>job</th><th>类型</th><th>状态</th><th>错误</th></tr>';
+    for (const jb of d.jobs) {
+      const bad = jb.status === 'failed';
+      h += '<tr><td>' + esc(jb.at) + '</td><td><code>' + esc(jb.job) + '</code></td><td>' + esc(jb.kind) + '</td>' +
+           '<td' + (bad ? ' class="bad"' : '') + '>' + esc(jb.status) + '</td><td' + (bad ? ' class="bad"' : '') + '>' + esc(jb.error) + '</td></tr>';
+    }
+    h += '</table>';
+  } else { h += '<div class="mut">暂无任务</div>'; }
+  h += '</div>';
+  h += '<div class="dsec"><h4>访问 IP(最近)</h4>';
+  if (d.events && d.events.length) {
+    h += '<table><tr><th>时间</th><th>类型</th><th>IP</th></tr>';
+    for (const ev of d.events) h += '<tr><td>' + esc(ev.ts) + '</td><td>' + esc(ev.kind) + '</td><td>' + esc(ev.ip) + '</td></tr>';
+    h += '</table>';
+  } else { h += '<div class="mut">无可归因事件</div>'; }
+  h += '</div>';
+  body.innerHTML = h;
 }
+
 function drawPf() {
   hbar('cPacks', D.packs || [], ACC[0]);
   hbar('cDis', D.dislikes || [], '#f87171');
@@ -288,6 +413,7 @@ function drawGn() {
     series: names.map(n=>({name:n, type:'bar', stack:'t', data:src.series[n], barMaxWidth:18}))
   });
   hbar('cRes', D.res || [], ACC[3]);
+  drawPf();
 }
 function drawSy() {
   const u = D.usage || {days:[], llm:[], gen:[]};
@@ -303,10 +429,8 @@ function drawSy() {
       {name:'出图', type:'bar', data:u.gen, barMaxWidth:16}
     ]
   });
-  hbar('cVerPC', D.verpc || [], ACC[4]);
-  hbar('cVerAndroid', D.verandroid || [], ACC[4]);
 }
-const TABDRAW = {ov:drawOv, us:function(){}, pf:drawPf, gn:drawGn, sy:drawSy};
+const TABDRAW = {ov:drawOv, us:function(){}, op:drawOp, gn:drawGn, sy:drawSy};
 document.querySelectorAll('nav button').forEach(b=>{
   b.onclick = ()=>{
     document.querySelectorAll('nav button').forEach(x=>x.classList.remove('on'));
@@ -322,6 +446,29 @@ window.addEventListener('resize', ()=>{ for (const k in CH) CH[k].resize(); });
 </body></html>`))
 
 // ---------- 数据组装 ----------
+
+// lightRow 概览状态灯(五主题之"概览": 5 秒知道现在好吗)。
+type lightRow struct {
+	Name  string
+	State string // ok / warn / bad
+	Text  string
+}
+
+// diffText 环比文本: 今日 vs 昨日(空=昨日无数据不显示)。
+func diffText(today, prev int64) (text, cls string) {
+	if prev == 0 && today == 0 {
+		return "", ""
+	}
+	d := today - prev
+	switch {
+	case d > 0:
+		return fmt.Sprintf("较昨日 +%d", d), "up"
+	case d < 0:
+		return fmt.Sprintf("较昨日 %d", d), "down"
+	default:
+		return "较昨日 持平", ""
+	}
+}
 
 // humanBytes 字节数转人可读(看板 KPI 用)。
 func humanBytes(n int64) string {
@@ -609,6 +756,118 @@ func (a *API) handleAdminDeleteUser(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, map[string]bool{"ok": true})
 }
 
+// handleAdminUserDetail GET /api/v1/admin/users/{uid}/detail 单用户 360°(详情抽屉数据)。
+// 含身份/画像/配额/设备(last_seen)/出图缩略图(OSS 签名)/任务流水/可归因访问 IP。
+func (a *API) handleAdminUserDetail(w http.ResponseWriter, r *http.Request) {
+	if a.adminToken == "" || r.URL.Query().Get("token") != a.adminToken {
+		http.NotFound(w, r)
+		return
+	}
+	uid := r.PathValue("uid")
+	if uid == "" {
+		writeFail(w, http.StatusBadRequest, "missing uid")
+		return
+	}
+	prefRows, _ := a.st.AdminUserPrefRows()
+	var pr *store.UserPrefRow
+	for i := range prefRows {
+		if prefRows[i].UserID == uid {
+			pr = &prefRows[i]
+			break
+		}
+	}
+	if pr == nil {
+		writeFail(w, http.StatusNotFound, "用户不存在")
+		return
+	}
+	// 画像: 五维 Top(中文维名) + 点踩(中文)
+	tops := dimTops(pr.Profile, pr.Disliked)
+	topsCN := map[string]string{}
+	for _, d := range taxonomy.Dimensions {
+		if v := tops[d.ID]; v != "" && v != "—" {
+			topsCN[d.NameCN] = v
+		}
+	}
+	var dislikes []string
+	if pr.Disliked != "" {
+		var arr []string
+		if err := json.Unmarshal([]byte(pr.Disliked), &arr); err == nil {
+			for _, k := range arr {
+				if dim, val, ok := strings.Cut(k, "/"); ok {
+					dislikes = append(dislikes, cnLabel(dim, val))
+				}
+			}
+		}
+	}
+	active, _ := a.st.UserLastActive(uid)
+
+	// 配额(今日, PC 与安卓作用域)
+	gLH, gGH, _ := a.st.UsageHour(uid)
+	gLD, gGD, _ := a.st.UsageToday(uid)
+	_, agGD, _ := a.st.UsageToday(uid + "@android")
+	agGH, _, _ := a.st.UsageHour(uid + "@android")
+
+	// 设备(带 last_seen)
+	devs, _ := a.st.AdminUserDevices(uid)
+	devOut := make([]map[string]any, 0, len(devs))
+	for _, d := range devs {
+		screen := ""
+		if d.ScreenW > 0 {
+			screen = fmt.Sprintf("%dx%d", d.ScreenW, d.ScreenH)
+		}
+		devOut = append(devOut, map[string]any{
+			"device": d.Device, "type": d.Type, "model": d.Model,
+			"os": d.OS, "osv": d.OSVersion, "ver": d.AppVer,
+			"screen": screen, "last": d.LastSeen,
+		})
+	}
+
+	// 出图预览(OSS 缩略图签名; 无 oss_key 显示占位)
+	archs, _ := a.st.ListArchive(uid, false, 0, 0, 0, 12)
+	imgOut := make([]map[string]any, 0, len(archs))
+	for _, im := range archs {
+		thumb := ""
+		if im.OssKey != "" {
+			if u, err := presignOSSGETThumb(im.OssKey, 15*time.Minute); err == nil {
+				thumb = u
+			}
+		}
+		imgOut = append(imgOut, map[string]any{
+			"at": im.CreatedAt, "w": im.Width, "h": im.Height,
+			"fav": im.Fav > 0, "thumb": thumb,
+		})
+	}
+
+	// 任务流水 + 可归因访问 IP(空置为非 nil, JSON 输出 [] 而非 null)
+	jobs, _ := a.st.AdminUserJobs(uid, 10)
+	if jobs == nil {
+		jobs = []store.AdminUserJobRow{}
+	}
+	evs, _ := a.st.AdminUserEvents(uid, 5)
+	if evs == nil {
+		evs = []store.AdminUserEventRow{}
+	}
+
+	writeOK(w, map[string]any{
+		"user": map[string]any{
+			"id": uid, "created": pr.CreatedAt, "active": active,
+			"disabled": pr.Disabled, "ver": pr.ClientVer,
+			"prompts": pr.PromptCount, "last_prompt": pr.LastPromptAt,
+			"packs": packCN(pr.Packs), "tops": topsCN, "dislikes": dislikes,
+		},
+		"quota": map[string]any{
+			"gen_hour": a.genHour, "gen_day": a.genDay,
+			"llm_hour": a.llmHour, "llm_day": a.llmDay,
+			"g_h": gGH, "g_d": gGD, "l_h": gLH, "l_d": gLD,
+			"ag_h": agGH, "ag_d": agGD,
+		},
+		"devices": devOut,
+		"images":  imgOut,
+		"jobs":    jobs,
+		"events":  evs,
+	})
+}
+
 func (a *API) handleAdmin(w http.ResponseWriter, r *http.Request) {
 	if a.adminToken == "" || r.URL.Query().Get("token") != a.adminToken {
 		http.NotFound(w, r)
@@ -655,6 +914,8 @@ func (a *API) handleAdmin(w http.ResponseWriter, r *http.Request) {
 
 	var kTodayGen, kTodayOK int64
 	today := time.Now().Format("2006-01-02")
+	yesterday := time.Now().AddDate(0, 0, -1).Format("2006-01-02")
+	var kPrevGen, kPrevOK int64
 	genTotal, genOK, genDaily, _ := a.st.GenStats(30)
 	gdRows := make([][]any, 0, len(genDaily))
 	for i := len(genDaily) - 1; i >= 0; i-- { // 倒序转升序
@@ -663,22 +924,37 @@ func (a *API) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		if d.Day == today {
 			kTodayGen, kTodayOK = d.Total, d.Success
 		}
+		if d.Day == yesterday {
+			kPrevGen, kPrevOK = d.Total, d.Success
+		}
 	}
 	rate := "—"
 	if genTotal > 0 {
 		rate = fmt.Sprintf("%.1f%%", float64(genOK)*100/float64(genTotal))
 	}
 	data["KTodayGen"], data["KTodayOK"], data["KRate"] = kTodayGen, kTodayOK, rate
+	// 环比(五主题·概览 KPI): 今日 vs 昨日
+	data["KTodayGenD"], data["KTodayGenCls"] = diffText(kTodayGen, kPrevGen)
+	data["KTodayOKD"], data["KTodayOKCls"] = diffText(kTodayOK, kPrevOK)
 
 	pv, uv, dl, imgDL, siteDaily, _ := a.st.SiteStats(30)
 	data["KPV"], data["KUV"], data["KDL"], data["KImgDL"] = pv, uv, dl, imgDL
 	apkDL, _ := a.st.SiteEventCount("apk_dl")
 	data["KApkDL"] = apkDL
 	stRows := make([][]any, 0, len(siteDaily))
+	var kTodayImg, kPrevImg int64
 	for i := len(siteDaily) - 1; i >= 0; i-- {
 		s := siteDaily[i]
 		stRows = append(stRows, []any{s.Day, s.PV, s.UV, s.DL, s.ImgDL})
+		if s.Day == today {
+			kTodayImg = s.ImgDL
+		}
+		if s.Day == yesterday {
+			kPrevImg = s.ImgDL
+		}
 	}
+	data["KTodayImgDL"] = kTodayImg
+	data["KTodayImgDLD"], data["KTodayImgDLCls"] = diffText(kTodayImg, kPrevImg)
 
 	// ---- 出图按通道 / 分辨率 / combo ----
 	// 口径(负责人 2026-11-17): 只分池缓冲(pregen)/出图机直出(gen), 数据=archive 完成量;
@@ -754,6 +1030,65 @@ func (a *API) handleAdmin(w http.ResponseWriter, r *http.Request) {
 	// 任务调度(m016 心跳): 队列在云服务进程, 面板跨进程回读——停摆即"停滞"
 	qQueued, qRunning, _ := a.st.JobCounts()
 	data["KSched"] = fmt.Sprintf("%s · 待领%d 渲染中%d", a.schedStatusText(), qQueued, qRunning)
+
+	// ---- 概览状态灯(五主题): 调度心跳 / 出图机 / 队列 / 最近完成 ----
+	lights := []lightRow{}
+	schedTxt := a.schedStatusText()
+	schedState := "ok"
+	switch {
+	case strings.Contains(schedTxt, "停滞"), strings.Contains(schedTxt, "未见"):
+		schedState = "bad"
+	case strings.Contains(schedTxt, "偏慢"):
+		schedState = "warn"
+	}
+	lights = append(lights, lightRow{"调度心跳", schedState, schedTxt})
+	agentTxt := a.agentStatusText()
+	agentState := "ok"
+	switch {
+	case strings.Contains(agentTxt, "未连接"), strings.Contains(agentTxt, "离线"):
+		agentState = "bad"
+	}
+	lights = append(lights, lightRow{"出图机", agentState, agentTxt})
+	queueState := "ok"
+	switch {
+	case qQueued > 10 || qRunning > 4:
+		queueState = "bad"
+	case qQueued > 3 || qRunning > 2:
+		queueState = "warn"
+	}
+	lights = append(lights, lightRow{"任务队列", queueState, fmt.Sprintf("待领%d · 渲染中%d", qQueued, qRunning)})
+	if at, ok := a.st.LastJobDoneAt(); ok {
+		if t, err := time.ParseInLocation(time.RFC3339, at, time.Local); err == nil {
+			d := time.Since(t)
+			doneState, doneTxt := "ok", ""
+			switch {
+			case d < 15*time.Minute:
+				doneTxt = fmt.Sprintf("%d分钟前", int(d.Minutes()))
+			case d < 2*time.Hour:
+				doneState = "warn"
+				doneTxt = fmt.Sprintf("%d分钟前", int(d.Minutes()))
+			default:
+				doneState = "bad"
+				doneTxt = fmt.Sprintf("%d小时前", int(d.Hours()))
+			}
+			lights = append(lights, lightRow{"最近完成", doneState, doneTxt})
+		}
+	} else {
+		lights = append(lights, lightRow{"最近完成", "bad", "从未完成"})
+	}
+	data["Lights"] = lights
+
+	// 概览异常区: 最近失败任务
+	if fails, err := a.st.AdminFailedJobs(8); err == nil {
+		data["FailRows"] = fails
+	} else {
+		data["FailRows"] = []store.AdminFailRow{}
+	}
+	// 运维·数据库大小(SQLite 单文件会静默膨胀)
+	data["KDB"] = "—"
+	if fi, err := os.Stat(filepath.Join(a.dataDir, "cloud.db")); err == nil {
+		data["KDB"] = humanBytes(fi.Size())
+	}
 	data["KQuotaL"] = fmt.Sprintf("%d / %d", a.llmHour, a.llmDay)
 	// 大模型状态(2026-11-28): 面板加载即实测 Token Plan 端点 —— 连接与余额是同一次请求
 	// (官方 credits-get: GET /platform/token_plan, tp- key 专用), 与 OSS 连通卡同模式。
@@ -819,15 +1154,16 @@ func (a *API) handleAdmin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// ---- 表格 ----
+	// 出图流水只留运营字段(五主题·内容): 提示词全文不再内嵌页面(排障走服务端 prompt_records)。
 	type pr struct {
-		At, User, Source, WorkflowID, Positive, Negative string
-		W, H                                             int
-		Success                                          bool
+		At, User, Source, WorkflowID string
+		W, H                         int
+		Success                      bool
 	}
 	var prompts []pr
 	if rows, err := a.st.AdminRecentPrompts(20); err == nil {
 		for _, x := range rows {
-			prompts = append(prompts, pr{x.At, x.UserID, x.Source, x.WorkflowID, x.Positive, x.Negative, x.Width, x.Height, x.Success})
+			prompts = append(prompts, pr{x.At, x.UserID, x.Source, x.WorkflowID, x.Width, x.Height, x.Success})
 		}
 	}
 	data["Prompts"] = prompts
@@ -886,6 +1222,7 @@ func (a *API) handleAdmin(w http.ResponseWriter, r *http.Request) {
 func (a *API) registerAdmin(mux *http.ServeMux, wrap func(http.HandlerFunc) http.Handler) {
 	mux.Handle("GET /admin", wrap(a.handleAdmin))
 	mux.Handle("POST /api/v1/admin/users/delete", wrap(a.handleAdminDeleteUser))
+	mux.Handle("GET /api/v1/admin/users/{uid}/detail", wrap(a.handleAdminUserDetail))
 	mux.Handle("GET /admin/migrate-oss", wrap(a.handleMigrateOSS))
 	mux.Handle("GET /admin/echarts.min.js", wrap(a.handleEcharts))
 }

@@ -478,6 +478,15 @@ ON CONFLICT(device, user_id) DO UPDATE SET
 	return err
 }
 
+// UpdateDeviceAppVer 方案B: 随任意鉴权请求刷新设备应用版本(X-Device/X-App-Version 头)。
+// 条件更新——同版本零写入; 行不存在不动(注册时才建行)。此前版本只在注册/配对/设置页上报,
+// 升级客户端后看板版本不更新(负责人 2026-11-29 反馈)。
+func (s *Store) UpdateDeviceAppVer(device, userID, ver string) error {
+	_, err := s.db.Exec(`UPDATE devices SET app_version=? WHERE device=? AND user_id=? AND app_version<>?`,
+		ver, device, userID, ver)
+	return err
+}
+
 // DeleteDevice 删除配对设备行(仅本人身份下; PC 端清理重装产生的重复设备用)。返回是否删到。
 func (s *Store) DeleteDevice(userID, device string) (bool, error) {
 	res, err := s.db.Exec(`DELETE FROM devices WHERE user_id=? AND device=?`, userID, device)

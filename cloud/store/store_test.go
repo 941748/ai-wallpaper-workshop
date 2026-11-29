@@ -398,3 +398,57 @@ func TestLoadProfileSnapshotMigratesKeys(t *testing.T) {
 		t.Fatalf("旧键未删: %v", w)
 	}
 }
+
+// TestUpdateDeviceAppVer 方案B: 版本随任意请求头刷新——条件更新(同版本零写入)、
+// 行不存在不建行、其他设备行不受影响。
+func TestUpdateDeviceAppVer(t *testing.T) {
+	s, err := Open(t.TempDir() + "/v.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.UpsertDeviceAttrs(DeviceAttr{
+		Device: "d1", UserID: "u1", Type: "pc", AppVer: "1.0.0",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// 刷新到新版本
+	if err := s.UpdateDeviceAppVer("d1", "u1", "1.2.13"); err != nil {
+		t.Fatal(err)
+	}
+	var ver string
+	if err := s.db.QueryRow(`SELECT app_version FROM devices WHERE device='d1' AND user_id='u1'`).Scan(&ver); err != nil {
+		t.Fatal(err)
+	}
+	if ver != "1.2.13" {
+		t.Fatalf("版本应刷新为 1.2.13, got %s", ver)
+	}
+	// 同版本再刷(条件更新零写入, 幂等无错)
+	if err := s.UpdateDeviceAppVer("d1", "u1", "1.2.13"); err != nil {
+		t.Fatalf("同版本刷新应幂等: %v", err)
+	}
+	// 幽灵设备: 不建行
+	if err := s.UpdateDeviceAppVer("ghost", "u1", "9.9.9"); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM devices WHERE device='ghost'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("不存在的设备不应被创建, got %d", n)
+	}
+	// 他人设备行不受影响(按 device+user 匹配)
+	if err := s.UpsertDeviceAttrs(DeviceAttr{Device: "d1", UserID: "u2", Type: "pc", AppVer: "0.9"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateDeviceAppVer("d1", "u1", "2.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.QueryRow(`SELECT app_version FROM devices WHERE device='d1' AND user_id='u2'`).Scan(&ver); err != nil {
+		t.Fatal(err)
+	}
+	if ver != "0.9" {
+		t.Fatalf("他人同名设备行不应被改, got %s", ver)
+	}
+}

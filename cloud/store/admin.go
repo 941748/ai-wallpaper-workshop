@@ -535,3 +535,126 @@ func (s *Store) HasPCDevice(userID string) (bool, error) {
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM devices WHERE user_id=? AND device_type='pc'`, userID).Scan(&n)
 	return n > 0, err
 }
+
+// ---------- 2026-11-29 看板五主题改版(概览状态灯/异常区 + 用户详情抽屉) ----------
+
+// AdminFailRow 最近失败任务(概览异常区)。
+type AdminFailRow struct {
+	At, JobID, Kind, Error string
+}
+
+// AdminFailedJobs 最近 n 条失败任务(按失败时间倒序)。
+func (s *Store) AdminFailedJobs(n int) ([]AdminFailRow, error) {
+	rows, err := s.db.Query(`SELECT updated_at, job_id, kind, COALESCE(error,'')
+FROM jobs WHERE status='failed' ORDER BY updated_at DESC LIMIT ?`, n)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AdminFailRow
+	for rows.Next() {
+		var r AdminFailRow
+		if err := rows.Scan(&r.At, &r.JobID, &r.Kind, &r.Error); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// LastJobDoneAt 最近一次任务完成时间(概览灯: 空=从未完成)。
+func (s *Store) LastJobDoneAt() (string, bool) {
+	var at string
+	err := s.db.QueryRow(`SELECT MAX(updated_at) FROM jobs WHERE status='done'`).Scan(&at)
+	if err != nil || at == "" {
+		return "", false
+	}
+	return at, true
+}
+
+// AdminUserDevRow 用户详情: 设备行(带 last_seen)。
+type AdminUserDevRow struct {
+	Device, Type, Model, OS, OSVersion, AppVer string
+	ScreenW, ScreenH                          int
+	LastSeen                                  string
+}
+
+// AdminUserDevices 指定用户的设备(详情抽屉用)。
+func (s *Store) AdminUserDevices(userID string) ([]AdminUserDevRow, error) {
+	rows, err := s.db.Query(`SELECT device, COALESCE(device_type,''), COALESCE(model,''),
+  COALESCE(os,''), COALESCE(os_version,''), COALESCE(app_version,''),
+  COALESCE(screen_w,0), COALESCE(screen_h,0), COALESCE(last_seen,'')
+FROM devices WHERE user_id=? ORDER BY COALESCE(NULLIF(last_seen,''), created_at) DESC`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AdminUserDevRow
+	for rows.Next() {
+		var r AdminUserDevRow
+		if err := rows.Scan(&r.Device, &r.Type, &r.Model, &r.OS, &r.OSVersion,
+			&r.AppVer, &r.ScreenW, &r.ScreenH, &r.LastSeen); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// AdminUserJobRow 用户详情: 任务流水行。
+type AdminUserJobRow struct {
+	At, JobID, Kind, Status, Error string
+}
+
+// AdminUserJobs 指定用户最近 n 条任务(详情抽屉排障用)。
+func (s *Store) AdminUserJobs(userID string, n int) ([]AdminUserJobRow, error) {
+	rows, err := s.db.Query(`SELECT updated_at, job_id, kind, status, COALESCE(error,'')
+FROM jobs WHERE user_id=? ORDER BY updated_at DESC LIMIT ?`, userID, n)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AdminUserJobRow
+	for rows.Next() {
+		var r AdminUserJobRow
+		if err := rows.Scan(&r.At, &r.JobID, &r.Kind, &r.Status, &r.Error); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// AdminUserEventRow 用户详情: 可归因访问事件(iph=user_id 的 img_dl 类, 含 IP)。
+type AdminUserEventRow struct {
+	TS, Kind, IP string
+}
+
+// AdminUserEvents 指定用户最近 n 条事件(详情抽屉: 最近访问 IP)。
+func (s *Store) AdminUserEvents(userID string, n int) ([]AdminUserEventRow, error) {
+	rows, err := s.db.Query(`SELECT ts, kind, ip FROM site_events
+WHERE iph=? ORDER BY id DESC LIMIT ?`, userID, n)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AdminUserEventRow
+	for rows.Next() {
+		var r AdminUserEventRow
+		if err := rows.Scan(&r.TS, &r.Kind, &r.IP); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// UserLastActive 用户最后活跃(users.last_active, TouchUser 每次鉴权刷新)。
+func (s *Store) UserLastActive(userID string) (string, bool) {
+	var at string
+	err := s.db.QueryRow(`SELECT last_active FROM users WHERE user_id=?`, userID).Scan(&at)
+	if err != nil || at == "" {
+		return "", false
+	}
+	return at, true
+}
