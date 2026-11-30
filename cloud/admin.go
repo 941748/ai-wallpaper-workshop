@@ -97,16 +97,16 @@ a.lnk:hover{text-decoration:underline}
 <main>
 
 <section id="ov" class="on">
-<div class="lights">
+<div class="lights" id="lights">
 {{range .Lights}}<span class="light {{.State}}">{{.Name}} · {{.Text}}</span>{{end}}
 </div>
 <div class="kpis">
 <div class="kpi"><div class="l">总用户</div><div class="v">{{.KUsers}}</div></div>
 <div class="kpi"><div class="l">7 日新增</div><div class="v">{{.KNew7}}</div></div>
-<div class="kpi"><div class="l">今日出图</div><div class="v">{{.KTodayGen}}</div><div class="d {{.KTodayGenCls}}">{{.KTodayGenD}}</div></div>
-<div class="kpi"><div class="l">今日成功</div><div class="v">{{.KTodayOK}}</div><div class="d {{.KTodayOKCls}}">{{.KTodayOKD}}</div></div>
-<div class="kpi"><div class="l">出图成功率</div><div class="v">{{.KRate}}</div></div>
-<div class="kpi"><div class="l">今日图片下载</div><div class="v">{{.KTodayImgDL}}</div><div class="d {{.KTodayImgDLCls}}">{{.KTodayImgDLD}}</div></div>
+<div class="kpi"><div class="l">今日出图</div><div class="v" id="kTodayGen">{{.KTodayGen}}</div><div class="d {{.KTodayGenCls}}" id="kTodayGenD">{{.KTodayGenD}}</div></div>
+<div class="kpi"><div class="l">今日成功</div><div class="v" id="kTodayOK">{{.KTodayOK}}</div><div class="d {{.KTodayOKCls}}" id="kTodayOKD">{{.KTodayOKD}}</div></div>
+<div class="kpi"><div class="l">出图成功率</div><div class="v" id="kRate">{{.KRate}}</div></div>
+<div class="kpi"><div class="l">今日图片下载</div><div class="v" id="kTodayImgDL">{{.KTodayImgDL}}</div><div class="d {{.KTodayImgDLCls}}" id="kTodayImgDLD">{{.KTodayImgDLD}}</div></div>
 </div>
 <h2>每日出图(近 30 天)</h2>
 <div class="charts">
@@ -201,12 +201,12 @@ a.lnk:hover{text-decoration:underline}
 <div class="kpi"><div class="l">预生成池(就绪/总)</div><div class="v">{{.KPregen}}</div></div>
 <div class="kpi"><div class="l">配额(出图 时/天)</div><div class="v" style="font-size:15px">{{.KQuotaG}}</div></div>
 <div class="kpi"><div class="l">配额(LLM 时/天)</div><div class="v" style="font-size:15px">{{.KQuotaL}}</div></div>
-<div class="kpi"><div class="l">出图机代理</div><div class="v" style="font-size:15px">{{.KAgent}}</div></div>
-<div class="kpi"><div class="l">任务调度</div><div class="v" style="font-size:15px">{{.KSched}}</div></div>
-<div class="kpi"><div class="l">大模型连接</div><div class="v" style="font-size:15px">{{.KLLMConn}}</div></div>
-<div class="kpi"><div class="l">套餐余额(Credits)</div><div class="v" style="font-size:15px">{{.KLLMBal}}</div></div>
-<div class="kpi"><div class="l">OSS 存储</div><div class="v" style="font-size:15px">{{.KOss}}</div></div>
-<div class="kpi"><div class="l">OSS 连通</div><div class="v" style="font-size:15px">{{.KOssLink}}</div></div>
+<div class="kpi"><div class="l">出图机代理</div><div class="v" style="font-size:15px" id="kAgent">{{.KAgent}}</div></div>
+<div class="kpi"><div class="l">任务调度</div><div class="v" style="font-size:15px" id="kSched">{{.KSched}}</div></div>
+<div class="kpi"><div class="l">大模型连接</div><div class="v" style="font-size:15px" id="kLLMConn">{{.KLLMConn}}</div></div>
+<div class="kpi"><div class="l">套餐余额(Credits)</div><div class="v" style="font-size:15px" id="kLLMBal">{{.KLLMBal}}</div></div>
+<div class="kpi"><div class="l">OSS 存储</div><div class="v" style="font-size:15px" id="kKOss">{{.KOss}}</div></div>
+<div class="kpi"><div class="l">OSS 连通</div><div class="v" style="font-size:15px" id="kKOssLink">{{.KOssLink}}</div></div>
 </div>
 <h2>用量(近 7 天)</h2>
 <div class="charts"><div class="chart"><h3>LLM / 出图 调用次数</h3><div class="box" id="cUsage"></div></div></div>
@@ -441,6 +441,34 @@ document.querySelectorAll('nav button').forEach(b=>{
     requestAnimationFrame(()=>{ for (const k in CH) CH[k].resize(); });
   };
 });
+// ---- 局部自动刷新(60s): 状态灯+外部资源卡+今日KPI, 不整页重载/不重画图表/不关抽屉 ----
+function setText(id, v){ const e = document.getElementById(id); if (e) e.textContent = v; }
+function setCls(id, c){ const e = document.getElementById(id); if (e) e.className = c; }
+async function pollStatus(){
+  if (document.hidden) return;
+  let d;
+  try {
+    const r = await fetch('/api/v1/admin/status' + location.search);
+    const j = await r.json();
+    if (!j.success) return;
+    d = j.data;
+  } catch (e) { return; }
+  const lc = document.getElementById('lights');
+  if (lc && d.lights) {
+    lc.innerHTML = d.lights.map(l =>
+      '<span class="light ' + l.state + '">' + esc(l.name) + ' · ' + esc(l.text) + '</span>').join('');
+  }
+  setText('kLLMConn', d.llm_conn); setText('kLLMBal', d.llm_bal);
+  setText('kKOss', d.oss); setText('kKOssLink', d.oss_link);
+  setText('kSched', d.sched_card); setText('kAgent', d.agent_card);
+  setText('kTodayGen', d.today_gen); setText('kTodayOK', d.today_ok);
+  setText('kRate', d.rate); setText('kTodayImgDL', d.today_img);
+  setText('kTodayGenD', d.gen_diff); setCls('kTodayGenD', 'd ' + (d.gen_cls || ''));
+  setText('kTodayOKD', d.ok_diff); setCls('kTodayOKD', 'd ' + (d.ok_cls || ''));
+  setText('kTodayImgDLD', d.img_diff); setCls('kTodayImgDLD', 'd ' + (d.img_cls || ''));
+}
+setInterval(pollStatus, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pollStatus(); });
 window.addEventListener('resize', ()=>{ for (const k in CH) CH[k].resize(); });
 </script>
 </body></html>`))
@@ -868,6 +896,182 @@ func (a *API) handleAdminUserDetail(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+
+// buildLights 概览四状态灯(调度心跳/出图机/队列/最近完成)。
+// handleAdmin 与 /admin/status 局部刷新端点共用。
+func (a *API) buildLights() []lightRow {
+	lights := []lightRow{}
+	schedTxt := a.schedStatusText()
+	schedState := "ok"
+	switch {
+	case strings.Contains(schedTxt, "停滞"), strings.Contains(schedTxt, "未见"):
+		schedState = "bad"
+	case strings.Contains(schedTxt, "偏慢"):
+		schedState = "warn"
+	}
+	lights = append(lights, lightRow{"调度心跳", schedState, schedTxt})
+	agentTxt := a.agentStatusText()
+	agentState := "ok"
+	switch {
+	case strings.Contains(agentTxt, "未连接"), strings.Contains(agentTxt, "离线"):
+		agentState = "bad"
+	}
+	lights = append(lights, lightRow{"出图机", agentState, agentTxt})
+	qQueued, qRunning, _ := a.st.JobCounts()
+	queueState := "ok"
+	switch {
+	case qQueued > 10 || qRunning > 4:
+		queueState = "bad"
+	case qQueued > 3 || qRunning > 2:
+		queueState = "warn"
+	}
+	lights = append(lights, lightRow{"任务队列", queueState, fmt.Sprintf("待领%d · 渲染中%d", qQueued, qRunning)})
+	if at, ok := a.st.LastJobDoneAt(); ok {
+		if t, err := time.ParseInLocation(time.RFC3339, at, time.Local); err == nil {
+			d := time.Since(t)
+			doneState, doneTxt := "ok", ""
+			switch {
+			case d < 15*time.Minute:
+				doneTxt = fmt.Sprintf("%d分钟前", int(d.Minutes()))
+			case d < 2*time.Hour:
+				doneState = "warn"
+				doneTxt = fmt.Sprintf("%d分钟前", int(d.Minutes()))
+			default:
+				doneState = "bad"
+				doneTxt = fmt.Sprintf("%d小时前", int(d.Hours()))
+			}
+			lights = append(lights, lightRow{"最近完成", doneState, doneTxt})
+		}
+	} else {
+		lights = append(lights, lightRow{"最近完成", "bad", "从未完成"})
+	}
+	return lights
+}
+
+
+// llmStatusText 大模型连接与套餐余额(面板加载/轮询即实测 Token Plan 端点, 6s 超时)。
+func (a *API) llmStatusText() (conn, bal string) {
+	// 大模型状态(2026-11-28): 面板加载即实测 Token Plan 端点 —— 连接与余额是同一次请求
+	// (官方 credits-get: GET /platform/token_plan, tp- key 专用), 与 OSS 连通卡同模式。
+	if !a.llm.Enabled() {
+		return "未配置", "—"
+	} else {
+		tLLM := time.Now()
+		tctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+		tp, err := a.llm.TokenPlanStatus(tctx)
+		cancel()
+		if err != nil {
+			msg := err.Error()
+			if len(msg) > 24 {
+				msg = msg[:24] + "…"
+			}
+			conn = "失败: " + msg
+			bal = "—"
+		} else {
+			conn = fmt.Sprintf("正常 · %dms", time.Since(tLLM).Milliseconds())
+			total, rem := tp.Quota.TotalCredits, tp.Quota.RemainingCredits
+			pct := 0.0
+			if total > 0 {
+				pct = float64(rem) / float64(total) * 100
+			}
+			end := tp.Period.EndAt
+			if len(end) >= 10 {
+				end = end[:10]
+			}
+			renew := "续费关"
+			if tp.AutoRenew {
+				renew = "续费开"
+			}
+			bal = fmt.Sprintf("%.1f%% · %d/%d亿 · 至%s · %s",
+				pct, rem/100000000, total/100000000, end, renew)
+		}
+	}
+	return conn, bal
+}
+
+
+// ossStatusText OSS 存储用量与连通(同一次 GetBucketStat, 页面加载/轮询即实测网络往返)。
+func (a *API) ossStatusText() (storageTxt, link string) {
+	// OSS 连通: 与存储卡共用同一次 GetBucketStat(页面加载即实测一次网络往返)
+	tOss := time.Now()
+	if storage, objects, err := ossBucketStat(); err == nil {
+		storageTxt = fmt.Sprintf("%s · %d 个", humanBytes(storage), objects)
+		link = fmt.Sprintf("正常 · %dms", time.Since(tOss).Milliseconds())
+	} else if strings.Contains(err.Error(), "未配置") {
+		storageTxt, link = "—", "未配置"
+	} else {
+		storageTxt = "—"
+		msg := err.Error()
+		if len(msg) > 26 {
+			msg = msg[:26] + "…"
+		}
+		link = "不可达 " + msg
+	}
+	return storageTxt, link
+}
+
+
+// handleAdminStatus GET /api/v1/admin/status 轻量活状态(局部自动刷新: 前端 60s 轮询,
+// 只替换状态灯与外部资源卡的 DOM —— 不整页重载/不重画图表/不关详情抽屉)。
+// 含 4 状态灯 + 大模型/OSS 外呼实测 + 今日 KPI 环比; 图表与表格数据不在此端点。
+func (a *API) handleAdminStatus(w http.ResponseWriter, r *http.Request) {
+	if a.adminToken == "" || r.URL.Query().Get("token") != a.adminToken {
+		http.NotFound(w, r)
+		return
+	}
+	// 今日 KPI + 环比(近 2 天)
+	today := time.Now().Format("2006-01-02")
+	yesterday := time.Now().AddDate(0, 0, -1).Format("2006-01-02")
+	var todayGen, todayOK, prevGen, prevOK int64
+	if _, _, daily, err := a.st.GenStats(2); err == nil {
+		for _, d := range daily {
+			switch d.Day {
+			case today:
+				todayGen, todayOK = d.Total, d.Success
+			case yesterday:
+				prevGen, prevOK = d.Total, d.Success
+			}
+		}
+	}
+	var todayImg, prevImg int64
+	if _, _, _, _, siteDaily, err := a.st.SiteStats(2); err == nil {
+		for _, d := range siteDaily {
+			switch d.Day {
+			case today:
+				todayImg = d.ImgDL
+			case yesterday:
+				prevImg = d.ImgDL
+			}
+		}
+	}
+	rate := "—"
+	if todayGen > 0 {
+		rate = fmt.Sprintf("%.1f%%", float64(todayOK)*100/float64(todayGen))
+	}
+	genDiff, genCls := diffText(todayGen, prevGen)
+	okDiff, okCls := diffText(todayOK, prevOK)
+	imgDiff, imgCls := diffText(todayImg, prevImg)
+	llmConn, llmBal := a.llmStatusText()
+	ossSt, ossLink := a.ossStatusText()
+	qQ, qR, _ := a.st.JobCounts()
+	writeOK(w, map[string]any{
+		"lights":     a.buildLights(),
+		"sched_card": fmt.Sprintf("%s · 待领%d 渲染中%d", a.schedStatusText(), qQ, qR),
+		"agent_card": a.agentStatusText(),
+		"llm_conn":   llmConn,
+		"llm_bal":    llmBal,
+		"oss":        ossSt,
+		"oss_link":   ossLink,
+		"today_gen":  todayGen,
+		"today_ok":   todayOK,
+		"rate":       rate,
+		"today_img":  todayImg,
+		"gen_diff":   genDiff, "gen_cls": genCls,
+		"ok_diff":    okDiff, "ok_cls": okCls,
+		"img_diff":   imgDiff, "img_cls": imgCls,
+	})
+}
+
 func (a *API) handleAdmin(w http.ResponseWriter, r *http.Request) {
 	if a.adminToken == "" || r.URL.Query().Get("token") != a.adminToken {
 		http.NotFound(w, r)
@@ -1031,52 +1235,7 @@ func (a *API) handleAdmin(w http.ResponseWriter, r *http.Request) {
 	qQueued, qRunning, _ := a.st.JobCounts()
 	data["KSched"] = fmt.Sprintf("%s · 待领%d 渲染中%d", a.schedStatusText(), qQueued, qRunning)
 
-	// ---- 概览状态灯(五主题): 调度心跳 / 出图机 / 队列 / 最近完成 ----
-	lights := []lightRow{}
-	schedTxt := a.schedStatusText()
-	schedState := "ok"
-	switch {
-	case strings.Contains(schedTxt, "停滞"), strings.Contains(schedTxt, "未见"):
-		schedState = "bad"
-	case strings.Contains(schedTxt, "偏慢"):
-		schedState = "warn"
-	}
-	lights = append(lights, lightRow{"调度心跳", schedState, schedTxt})
-	agentTxt := a.agentStatusText()
-	agentState := "ok"
-	switch {
-	case strings.Contains(agentTxt, "未连接"), strings.Contains(agentTxt, "离线"):
-		agentState = "bad"
-	}
-	lights = append(lights, lightRow{"出图机", agentState, agentTxt})
-	queueState := "ok"
-	switch {
-	case qQueued > 10 || qRunning > 4:
-		queueState = "bad"
-	case qQueued > 3 || qRunning > 2:
-		queueState = "warn"
-	}
-	lights = append(lights, lightRow{"任务队列", queueState, fmt.Sprintf("待领%d · 渲染中%d", qQueued, qRunning)})
-	if at, ok := a.st.LastJobDoneAt(); ok {
-		if t, err := time.ParseInLocation(time.RFC3339, at, time.Local); err == nil {
-			d := time.Since(t)
-			doneState, doneTxt := "ok", ""
-			switch {
-			case d < 15*time.Minute:
-				doneTxt = fmt.Sprintf("%d分钟前", int(d.Minutes()))
-			case d < 2*time.Hour:
-				doneState = "warn"
-				doneTxt = fmt.Sprintf("%d分钟前", int(d.Minutes()))
-			default:
-				doneState = "bad"
-				doneTxt = fmt.Sprintf("%d小时前", int(d.Hours()))
-			}
-			lights = append(lights, lightRow{"最近完成", doneState, doneTxt})
-		}
-	} else {
-		lights = append(lights, lightRow{"最近完成", "bad", "从未完成"})
-	}
-	data["Lights"] = lights
+	data["Lights"] = a.buildLights()
 
 	// 概览异常区: 最近失败任务
 	if fails, err := a.st.AdminFailedJobs(8); err == nil {
@@ -1090,56 +1249,10 @@ func (a *API) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		data["KDB"] = humanBytes(fi.Size())
 	}
 	data["KQuotaL"] = fmt.Sprintf("%d / %d", a.llmHour, a.llmDay)
-	// 大模型状态(2026-11-28): 面板加载即实测 Token Plan 端点 —— 连接与余额是同一次请求
-	// (官方 credits-get: GET /platform/token_plan, tp- key 专用), 与 OSS 连通卡同模式。
-	if !a.llm.Enabled() {
-		data["KLLMConn"], data["KLLMBal"] = "未配置", "—"
-	} else {
-		tLLM := time.Now()
-		tctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
-		tp, err := a.llm.TokenPlanStatus(tctx)
-		cancel()
-		if err != nil {
-			msg := err.Error()
-			if len(msg) > 24 {
-				msg = msg[:24] + "…"
-			}
-			data["KLLMConn"] = "失败: " + msg
-			data["KLLMBal"] = "—"
-		} else {
-			data["KLLMConn"] = fmt.Sprintf("正常 · %dms", time.Since(tLLM).Milliseconds())
-			total, rem := tp.Quota.TotalCredits, tp.Quota.RemainingCredits
-			pct := 0.0
-			if total > 0 {
-				pct = float64(rem) / float64(total) * 100
-			}
-			end := tp.Period.EndAt
-			if len(end) >= 10 {
-				end = end[:10]
-			}
-			renew := "续费关"
-			if tp.AutoRenew {
-				renew = "续费开"
-			}
-			data["KLLMBal"] = fmt.Sprintf("%.1f%% · %d/%d亿 · 至%s · %s",
-				pct, rem/100000000, total/100000000, end, renew)
-		}
-	}
-	// OSS 连通: 与存储卡共用同一次 GetBucketStat(页面加载即实测一次网络往返)
-	tOss := time.Now()
-	if storage, objects, err := ossBucketStat(); err == nil {
-		data["KOss"] = fmt.Sprintf("%s · %d 个", humanBytes(storage), objects)
-		data["KOssLink"] = fmt.Sprintf("正常 · %dms", time.Since(tOss).Milliseconds())
-	} else if strings.Contains(err.Error(), "未配置") {
-		data["KOss"], data["KOssLink"] = "—", "未配置"
-	} else {
-		data["KOss"] = "—"
-		msg := err.Error()
-		if len(msg) > 26 {
-			msg = msg[:26] + "…"
-		}
-		data["KOssLink"] = "不可达 " + msg
-	}
+	llmConn, llmBal := a.llmStatusText()
+	data["KLLMConn"], data["KLLMBal"] = llmConn, llmBal
+	ossSt, ossLink := a.ossStatusText()
+	data["KOss"], data["KOssLink"] = ossSt, ossLink
 
 	verRows, _ := a.st.DeviceVerDist()
 	verMapPC, verMapAndroid := map[string]int64{}, map[string]int64{}
@@ -1223,6 +1336,7 @@ func (a *API) registerAdmin(mux *http.ServeMux, wrap func(http.HandlerFunc) http
 	mux.Handle("GET /admin", wrap(a.handleAdmin))
 	mux.Handle("POST /api/v1/admin/users/delete", wrap(a.handleAdminDeleteUser))
 	mux.Handle("GET /api/v1/admin/users/{uid}/detail", wrap(a.handleAdminUserDetail))
+	mux.Handle("GET /api/v1/admin/status", wrap(a.handleAdminStatus))
 	mux.Handle("GET /admin/migrate-oss", wrap(a.handleMigrateOSS))
 	mux.Handle("GET /admin/echarts.min.js", wrap(a.handleEcharts))
 }
