@@ -188,3 +188,62 @@ func TestAdminUserDetail(t *testing.T) {
 		t.Fatalf("幽灵用户应404, got %d", r2.StatusCode)
 	}
 }
+
+// TestAdminStatus 局部自动刷新端点(2026-11-30): 轻量活状态——4灯+外部资源卡+今日KPI环比;
+// 无 token 404; 返回 lights/sched_card/llm/oss/今日KPI 字段齐全。
+func TestAdminStatus(t *testing.T) {
+	ts := newTestServer(t, "", false)
+	ts.api.adminToken = "adm-test"
+	ts.api.llm = nil // 未配置路径, 不打真实网络
+
+	// 无 token → 404
+	r, _ := ts.do(t, "GET", "/api/v1/admin/status", "", nil)
+	if r.StatusCode != http.StatusNotFound {
+		t.Fatalf("无token应404, got %d", r.StatusCode)
+	}
+	// 带 token → 200 且字段齐
+	r, raw := ts.do(t, "GET", "/api/v1/admin/status?token=adm-test", "", nil)
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("status 应200: %d %s", r.StatusCode, raw)
+	}
+	var env struct {
+		Success bool `json:"success"`
+		Data    struct {
+			Lights []struct {
+				Name, State, Text string
+			} `json:"lights"`
+			SchedCard string `json:"sched_card"`
+			AgentCard string `json:"agent_card"`
+			LLMConn   string `json:"llm_conn"`
+			LLMBal    string `json:"llm_bal"`
+			Oss       string `json:"oss"`
+			OssLink   string `json:"oss_link"`
+			TodayGen  int64  `json:"today_gen"`
+			Rate      string `json:"rate"`
+			GenDiff   string `json:"gen_diff"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &env); err != nil {
+		t.Fatalf("JSON 解析失败: %v (%s)", err, raw)
+	}
+	if !env.Success {
+		t.Fatal("success 应 true")
+	}
+	if len(env.Data.Lights) != 4 {
+		t.Fatalf("应 4 个状态灯, got %d", len(env.Data.Lights))
+	}
+	for _, l := range env.Data.Lights {
+		if l.Name == "" || l.State == "" || l.Text == "" {
+			t.Fatalf("灯字段不全: %+v", l)
+		}
+	}
+	if env.Data.SchedCard == "" || env.Data.AgentCard == "" {
+		t.Fatalf("sched/agent 卡文本缺失")
+	}
+	if env.Data.LLMConn != "未配置" {
+		t.Fatalf("未配 key 应显示未配置, got %q", env.Data.LLMConn)
+	}
+	if env.Data.OssLink == "" || env.Data.Rate == "" {
+		t.Fatalf("oss/rate 缺失: %+v", env.Data)
+	}
+}
