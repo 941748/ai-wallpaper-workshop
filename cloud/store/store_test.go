@@ -452,3 +452,47 @@ func TestUpdateDeviceAppVer(t *testing.T) {
 		t.Fatalf("他人同名设备行不应被改, got %s", ver)
 	}
 }
+
+// TestAdminDeleteUserNoDeadlock 负责人 2026-11-30 两次复现: 删除用户后看板整页挂死。
+// 根因 = AdminDeleteUser 内 trows(sqlite_master) 未关闭即嵌套 crows(PRAGMA),
+// 而 Open 设 MaxOpenConns(1) → 内层查询永久等连接 → panel 连接池占死 → 全页面排队。
+// 修复 = 单条 SQL 定位含 user_id 的表(pragma_table_info 表值函数), 杜绝嵌套。
+func TestAdminDeleteUserNoDeadlock(t *testing.T) {
+	s, err := Open(t.TempDir() + "/del.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	// 造一个有出图记录的用户(走完整删除路径, 非空壳快路径)
+	if _, err := s.db.Exec(`INSERT INTO users(user_id, token, created_at, last_active)
+VALUES('u_del','tk','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO prompt_records(user_id, at, positive, negative, success)
+VALUES('u_del','2026-01-02T00:00:00Z','p','n',1)`); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	var derr error
+	go func() {
+		_, _, derr = s.AdminDeleteUser("u_del", true)
+		close(done)
+	}()
+	select {
+	case <-done:
+		// 修复后: 正常返回
+	case <-time.After(5 * time.Second):
+		t.Fatal("AdminDeleteUser 死锁超时: 嵌套查询 × MaxOpenConns(1) 连接池被占死(负责人 11-30 复现的看板挂死根因)")
+	}
+	if derr != nil {
+		t.Fatalf("AdminDeleteUser 返回错误: %v", derr)
+	}
+	// 验证删干净
+	var n int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM users WHERE user_id='u_del'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("用户应已删除, got %d", n)
+	}
+}

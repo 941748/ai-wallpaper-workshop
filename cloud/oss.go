@@ -18,6 +18,12 @@ import (
 	"time"
 )
 
+
+// ossHTTP OSS 请求专用 client(30s 超时, 热修 2026-11-30):
+// 此前用 http.DefaultClient(无超时), OSS 网络抖动时 GetBucketStat 挂死,
+// handleAdmin 永不返回 -> 管理看板整页打不开(负责人删除测试账号后复现)。
+var ossHTTP = &http.Client{Timeout: 30 * time.Second}
+
 // OSS 下载加速(架构: 云服务只签 URL 不碰图片字节, 见内部 oss-architecture 记忆)。
 // 环境变量(由 systemd EnvironmentFile /etc/aiwallpaper/oss.env 注入, 严禁入库):
 //   AW_OSS_AK_ID / AW_OSS_AK_SECRET / AW_OSS_BUCKET / AW_OSS_ENDPOINT(如 oss-cn-hangzhou.aliyuncs.com)
@@ -131,7 +137,7 @@ func ossPutObject(key string, data []byte, contentType string) error {
 	req.Header.Set("Content-MD5", md5b64)
 	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("Authorization", auth)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ossHTTP.Do(req)
 	if err != nil {
 		return err
 	}
@@ -160,7 +166,7 @@ func ossCopyObject(srcKey, dstKey string) error {
 	req.Header.Set("Date", date)
 	req.Header.Set("x-oss-copy-source", "/"+bucket+"/"+srcKey)
 	req.Header.Set("Authorization", auth)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ossHTTP.Do(req)
 	if err != nil {
 		return err
 	}
@@ -186,7 +192,7 @@ func ossDeleteObject(key string) error {
 	}
 	req.Header.Set("Date", date)
 	req.Header.Set("Authorization", auth)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ossHTTP.Do(req)
 	if err != nil {
 		return err
 	}
@@ -212,7 +218,7 @@ func ossBucketStat() (storage, objects int64, err error) {
 	}
 	req.Header.Set("Date", date)
 	req.Header.Set("Authorization", auth)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ossHTTP.Do(req)
 	if err != nil {
 		return 0, 0, err
 	}

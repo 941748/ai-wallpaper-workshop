@@ -293,7 +293,11 @@ func (s *Store) AdminDeleteUser(userID string, force bool) (deleted, needForce b
 	} else if !force {
 		return false, true, nil
 	}
-	trows, err := s.db.Query(`SELECT name FROM sqlite_master WHERE type='table'`)
+	// 单条查询定位含 user_id 的表(pragma_table_info 表值函数)——
+	// 此前 trows 未关闭即嵌套 crows(PRAGMA), MaxOpenConns(1) 下内层永久等连接,
+	// 连接池被占死 → 面板所有查询排队挂死(负责人 2026-11-30 两次删除后复现)。
+	trows, err := s.db.Query(`SELECT m.name FROM sqlite_master m WHERE m.type='table'
+  AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='user_id')`)
 	if err != nil {
 		return false, false, err
 	}
@@ -304,29 +308,12 @@ func (s *Store) AdminDeleteUser(userID string, force bool) (deleted, needForce b
 			trows.Close()
 			return false, false, err
 		}
-		crows, err := s.db.Query(`PRAGMA table_info(` + name + `)`)
-		if err != nil {
-			trows.Close()
-			return false, false, err
-		}
-		has := false
-		for crows.Next() {
-			var cid, notnull, pk int
-			var cname, ctype string
-			var dflt any
-			if err := crows.Scan(&cid, &cname, &ctype, &notnull, &pk, &dflt); err != nil {
-				break
-			}
-			if cname == "user_id" {
-				has = true
-			}
-		}
-		crows.Close()
-		if has {
-			tables = append(tables, name)
-		}
+		tables = append(tables, name)
 	}
 	trows.Close()
+	if err := trows.Err(); err != nil {
+		return false, false, err
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return false, false, err
@@ -337,7 +324,8 @@ func (s *Store) AdminDeleteUser(userID string, force bool) (deleted, needForce b
 			return false, false, err
 		}
 	}
-	if _, err := tx.Exec(`DELETE FROM usage_counters WHERE scope=? OR scope LIKE ?`, userID, userID+"@%"); err != nil {
+	// 列名是 user_id(双端配额行 = uid 或 uid@android); 此前误写 scope 必报 no such column(潜伏第二雷)。
+	if _, err := tx.Exec(`DELETE FROM usage_counters WHERE user_id=? OR user_id LIKE ?`, userID, userID+"@%"); err != nil {
 		tx.Rollback()
 		return false, false, err
 	}
