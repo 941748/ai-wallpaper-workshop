@@ -176,6 +176,15 @@ window.initPrefs = function () {
     onChanged: () => {},
   });
 
+  // 启动同步完成(Go 侧 syncProfileOnStart) → 偏好页开着时即时刷新;
+  // 未在偏好页则不动表单, 下次进入由 loadPrefs 读到新档。
+  if (window.runtime && window.runtime.EventsOn) {
+    window.runtime.EventsOn("profile-synced", () => {
+      const pg = document.getElementById("page-prefs");
+      if (window.loadPrefs && pg && pg.classList.contains("active")) window.loadPrefs();
+    });
+  }
+
   function renderKeywords() {
     const sel = $("pf-kw-list");
     const keep = sel.selectedIndex;

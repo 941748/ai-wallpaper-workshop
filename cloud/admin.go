@@ -82,7 +82,53 @@ a.lnk:hover{text-decoration:underline}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:3px 11px;font-size:12px}
 .chip.dim{color:#64748b}
+/* 偏好微调三态筹码(与安卓/PC一致): 中立/喜欢✓/不喜欢✕ + 包覆盖描边 */
+.srow{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+/* 区块标题: accent 彩色(照 PC card-title), 与白/灰筹码文字一眼分层(负责人2026-12-02: 防混层) */
+.slabel{font-size:13px;font-weight:600;color:var(--acc);margin-top:12px}
+.schip{background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:12px;cursor:pointer;color:var(--muted)}
+.schip.cov{border-color:var(--acc)}
+.schip.like{background:var(--acc);border-color:var(--acc);color:#0f172a;font-weight:600}
+.schip.dis{background:#ef4444;border-color:#ef4444;color:#fff;font-weight:600}
+/* 五维页签: 照 PC dim-tabs 下划线式(透明底文字+选中 accent 下划线), 与药丸筹码彻底分形 */
+.dtabs{display:flex;flex-wrap:wrap;gap:14px;margin-top:12px;border-bottom:1px solid var(--line)}
+.ptab{background:none;border:none;padding:5px 2px 7px;font-size:13px;cursor:pointer;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}
+.ptab.on{color:var(--fg);font-weight:600;border-bottom-color:var(--acc)}
 .loading{color:var(--muted);font-size:13px;padding:30px 0;text-align:center}
+/* ---- 提示词编辑器 ---- */
+.row{display:flex;align-items:center}
+.tbtn{background:var(--card);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:6px 14px;font-size:13px;cursor:pointer}
+.tbtn:hover{border-color:#475569}
+.tbtn.pri{background:#2563eb;border-color:#2563eb;color:#fff}
+.tbtn.pri:hover{background:#1d4ed8}
+.tbtn.danger{color:#f87171;border-color:#7f1d1d}
+.tbtn.sm{padding:2px 9px;font-size:12px}
+.pta{width:100%;box-sizing:border-box;background:var(--bg);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:10px;font-family:Consolas,Menlo,monospace;font-size:12.5px;line-height:1.55;resize:vertical}
+.pti{background:var(--bg);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:6px 10px;font-size:13px}
+select.pti,select{background:var(--bg);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:6px 8px;font-size:13px}
+.dtab{width:100%;border-collapse:collapse;font-size:13px}
+.dtab th{background:var(--bg);color:var(--muted);font-weight:600;text-align:left;padding:8px 10px;position:sticky;top:0}
+.dtab td{padding:7px 10px;border-top:1px solid var(--line);vertical-align:top}
+.dtab tr:hover td{background:rgba(148,163,184,.05)}
+.badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:600}
+.badge.b-new{background:#052e16;color:#4ade80}
+.badge.b-chg{background:#422006;color:#fbbf24}
+.badge.b-same{background:#1e293b;color:#94a3b8}
+.badge.b-del{background:#450a0a;color:#f87171}
+.ref-ok{color:#4ade80;font-size:12px}
+.ref-warn{color:#f87171;font-size:12px;font-weight:600}
+.mut11{color:#64748b;font-size:11px}
+.pedit{background:rgba(37,99,235,.06)}
+.pedit textarea{min-height:56px}
+.modal{position:fixed;inset:0;background:rgba(2,6,23,.72);display:flex;align-items:center;justify-content:center;z-index:90}
+.mbox{background:var(--card);border:1px solid var(--line);border-radius:14px;width:min(860px,92vw);max-height:86vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.mtitle{padding:14px 18px;font-weight:700;font-size:15px;border-bottom:1px solid var(--line)}
+.mbody{padding:14px 18px;overflow:auto;font-size:13px;line-height:1.6}
+.mact{padding:12px 18px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:10px}
+.diff-old{background:#450a0a;color:#fca5a5;padding:1px 6px;border-radius:4px;white-space:pre-wrap;font-family:Consolas,monospace;font-size:12px}
+.diff-new{background:#052e16;color:#86efac;padding:1px 6px;border-radius:4px;white-space:pre-wrap;font-family:Consolas,monospace;font-size:12px}
+.diff-ctx{color:var(--muted);font-family:Consolas,monospace;font-size:12px;white-space:pre-wrap}
+.sump{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:8px}
 </style></head><body>
 <header>
 <h1>{{.App}} 云服务 · v{{.Version}} · 管理看板</h1>
@@ -91,6 +137,7 @@ a.lnk:hover{text-decoration:underline}
 <button data-t="us">用户</button>
 <button data-t="op">运营</button>
 <button data-t="gn">内容</button>
+<button data-t="pr">提示词</button>
 <button data-t="sy">运维</button>
 </nav>
 </header>
@@ -194,6 +241,54 @@ a.lnk:hover{text-decoration:underline}
 </div>
 </section>
 
+<section id="pr">
+<div class="kpis">
+<div class="kpi"><div class="l">配置状态</div><div class="v" style="font-size:15px" id="prStatus">加载中…</div></div>
+<div class="kpi"><div class="l">系统提示词来源</div><div class="v" style="font-size:15px" id="prSysSrc">—</div></div>
+<div class="kpi"><div class="l">备份份数</div><div class="v" id="prBakN">0</div></div>
+<div class="kpi"><div class="l">操作</div><div class="v" style="font-size:15px"><button class="tbtn" id="prReload">刷新</button></div></div>
+</div>
+
+<h2>系统提示词 <span class="mut" style="font-size:12px">保存前弹 diff 对照确认; 恢复内置=清除文件覆盖</span></h2>
+<textarea id="prSys" class="pta" rows="12" spellcheck="false"></textarea>
+<div class="row" style="margin:8px 0 18px">
+<button class="tbtn pri" id="prSysSave">保存系统提示词</button>
+<button class="tbtn" id="prSysReset">恢复内置</button>
+<span class="mut" id="prMsg" style="font-size:12px;margin-left:8px"></span>
+</div>
+
+<h2>词条 <span class="mut" style="font-size:12px" id="prCount"></span><span class="mut" style="font-size:12px;margin-left:8px" id="prMsg2"></span></h2>
+<div class="row" style="margin:6px 0;gap:8px;flex-wrap:wrap;align-items:center">
+<select id="prDimF"><option value="">全部维度</option></select>
+<select id="prStatF"><option value="">全部状态</option><option value="changed">仅已改</option><option value="added">仅新增</option><option value="builtin">仅同内置</option></select>
+<input id="prSearch" class="pti" placeholder="搜索 ID / 中文名 / prompt" style="width:200px">
+<button class="tbtn pri" id="prAdd">+ 新增词条</button>
+</div>
+<div id="prEditor"></div>
+<div class="scroll" style="max-height:430px">
+<table class="dtab" id="prTable">
+<thead><tr><th style="width:70px">状态</th><th style="width:110px">中文名</th><th style="width:110px">ID</th><th style="width:60px">维度</th><th>方向词 / 素材库</th><th style="width:130px">引用</th><th style="width:110px">操作</th></tr></thead>
+<tbody id="prTb"></tbody>
+</table>
+</div>
+
+<h2>已删除 <span class="mut" style="font-size:12px">软删除可恢复; 用户画像孤儿键由「全库扫描」清理</span></h2>
+<div class="scroll" style="max-height:200px">
+<table class="dtab" id="prDelTable">
+<thead><tr><th style="width:110px">中文名</th><th style="width:110px">ID</th><th style="width:60px">维度</th><th>方向词</th><th style="width:130px">引用</th><th style="width:80px">操作</th></tr></thead>
+<tbody id="prDelTb"></tbody>
+</table>
+</div>
+
+<h2>备份 <span class="mut" style="font-size:12px">每次保存前自动备份, 保留最近 10 份</span></h2>
+<div class="scroll" style="max-height:200px">
+<table class="dtab" id="prBakTable">
+<thead><tr><th>文件</th><th style="width:150px">时间</th><th style="width:80px">操作</th></tr></thead>
+<tbody id="prBakTb"></tbody>
+</table>
+</div>
+</section>
+
 <section id="sy">
 <div class="kpis">
 <div class="kpi"><div class="l">schema 版本</div><div class="v">{{.KSchema}}</div></div>
@@ -207,6 +302,7 @@ a.lnk:hover{text-decoration:underline}
 <div class="kpi"><div class="l">套餐余额(Credits)</div><div class="v" style="font-size:15px" id="kLLMBal">{{.KLLMBal}}</div></div>
 <div class="kpi"><div class="l">OSS 存储</div><div class="v" style="font-size:15px" id="kKOss">{{.KOss}}</div></div>
 <div class="kpi"><div class="l">OSS 连通</div><div class="v" style="font-size:15px" id="kKOssLink">{{.KOssLink}}</div></div>
+<div class="kpi"><div class="l">提示词配置(prompts.json)</div><div class="v" style="font-size:15px" id="kPromptsConf">{{.KPROMPTS}}</div></div>
 </div>
 <h2>用量(近 7 天)</h2>
 <div class="charts"><div class="chart"><h3>LLM / 出图 调用次数</h3><div class="box" id="cUsage"></div></div></div>
@@ -230,6 +326,18 @@ a.lnk:hover{text-decoration:underline}
 <div class="drawer" id="drawer">
 <button class="x" onclick="closeUser()" title="关闭">&times;</button>
 <div id="drawer-body"><div class="loading">加载中…</div></div>
+</div>
+
+<!-- 提示词编辑器通用确认对话框(系统词 diff / 词条摘要 / 删除风险 / 回滚); 置于 section 外防 display:none 连带隐藏 -->
+<div class="modal" id="prModal" style="display:none">
+<div class="mbox">
+<div class="mtitle" id="prModalTitle"></div>
+<div class="mbody" id="prModalBody"></div>
+<div class="mact">
+<button class="tbtn" id="prModalNo">取消</button>
+<button class="tbtn pri" id="prModalOk">确认</button>
+</div>
+</div>
 </div>
 
 <script src="/admin/echarts.min.js"></script>
@@ -320,7 +428,9 @@ async function postDelUser(uid, force) {
 // ---- 用户详情抽屉(单用户 360°: 设备/配额/画像/出图/任务/IP) ----
 function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function closeUser(){ document.getElementById('drawer').classList.remove('show'); }
+let UD = null; // 当前抽屉详情(含 edit 编辑原料)
 async function openUser(uid) {
+  PE = null;
   const dr = document.getElementById('drawer');
   const body = document.getElementById('drawer-body');
   body.innerHTML = '<div class="loading">加载中…</div>';
@@ -332,15 +442,16 @@ async function openUser(uid) {
     if (!j.success) throw new Error(j.error || 'load fail');
     d = j.data;
   } catch (e) { body.innerHTML = '<div class="loading bad">加载失败: ' + esc(e.message) + '</div>'; return; }
+  UD = d;
   const u = d.user;
   let h = '<h3>' + esc(u.id) + (u.disabled ? ' <span class="bad">禁用</span>' : '') + '</h3>';
   h += '<div class="sub">注册 ' + esc(u.created) + ' · 最后活跃 ' + esc(u.active || '—') +
        ' · 客户端 ' + esc(u.ver || '未上报') + ' · 出图 ' + u.prompts + ' 张 · 最近出图 ' + esc(u.last_prompt || '—') + '</div>';
-  h += '<div class="dsec"><h4>画像与偏好</h4><div class="chips">' +
+  h += '<div class="dsec"><h4>画像与偏好 <a class="lnk" style="float:right;cursor:pointer" onclick="pfToggle()">微调偏好</a></h4><div class="chips">' +
        '<span class="chip">风格包: ' + esc(u.packs) + '</span>' +
        Object.entries(u.tops || {}).map(([k,v])=>'<span class="chip">'+esc(k)+': '+esc(v)+'</span>').join('') +
        (u.dislikes && u.dislikes.length ? '<span class="chip dim">点踩: ' + esc(u.dislikes.join('、')) + '</span>' : '') +
-       '</div></div>';
+       '</div><div id="pfBox"></div></div>';
   h += '<div class="dsec"><h4>配额(今日 已用/上限)</h4><div class="chips">' +
        '<span class="chip">出图(PC) ' + d.quota.g_h + '/' + d.quota.gen_hour + ' 时 · ' + d.quota.g_d + '/' + d.quota.gen_day + ' 天</span>' +
        '<span class="chip">LLM(PC) ' + d.quota.l_h + '/' + d.quota.llm_hour + ' 时 · ' + d.quota.l_d + '/' + d.quota.llm_day + ' 天</span>' +
@@ -388,6 +499,166 @@ async function openUser(uid) {
   body.innerHTML = h;
 }
 
+// ---- 偏好微调(2026-12-02 负责人拍板: 三端统一) ----
+// 形态与安卓/PC一致: 包筹码 + 维度页签 + 三态筹码循环(无→✓喜欢→✕不喜欢→无);
+// 管理员在后台微调该用户五维偏好, 保存抬 pv → 该用户安卓/PC 下次同步生效, 只影响此用户。
+// +/− 是提示词主题侧概念(词条增删=全局词典, 在「提示词」页签), 用户侧不做。
+let PE = null; // {answers, packs, dims, packList, di, origAnswers, origDisliked}
+function pfToggle() {
+  const box = document.getElementById('pfBox');
+  if (!box) return;
+  if (PE) { PE = null; box.innerHTML = ''; return; }
+  if (!UD || !UD.edit) { box.innerHTML = '<div class="mut">无画像数据</div>'; return; }
+  const ed = UD.edit;
+  const dims = ed.dims || [];
+  const origDisliked = (ed.disliked || []).slice();
+  const disSet = new Set(origDisliked);
+  // 三态初始化(与安卓 PrefsScreen 同判): 点踩键→2; 权重≥0.6→1; 其余→0(中立)
+  const answers = {};
+  for (const d of dims) {
+    for (const v of d.values) {
+      const k = d.id + '/' + v.id;
+      const w = (ed.profile || {})[k];
+      answers[k] = disSet.has(k) ? 2 : (typeof w === 'number' && w >= 0.6) ? 1 : 0;
+    }
+  }
+  PE = {
+    answers, dims, origDisliked,
+    origAnswers: Object.assign({}, answers),
+    packs: new Set(Array.isArray(ed.packs) ? ed.packs : []),
+    packList: ed.pack_list || [],
+    di: 0,
+  };
+  pfRender();
+}
+function pfCovered(key) {
+  for (const name of PE.packs) {
+    const p = PE.packList.find(x => x.name === name);
+    if (p && p.covers && p.covers.indexOf(key) >= 0) return true;
+  }
+  return false;
+}
+function pfTogglePack(name) {
+  if (PE.packs.has(name)) PE.packs.delete(name); else PE.packs.add(name);
+  pfRender();
+}
+function pfTab(i) { PE.di = i; pfRender(); }
+function pfCycle(key) {
+  // ||0: answers 为空的边缘态兜底(同 PC mountSurvey)
+  PE.answers[key] = ((PE.answers[key] || 0) + 1) % 3; // 0→1→2→0
+  pfRender();
+}
+// 包是否变化: 初始 null(推断)/[](清空) 都是空列表 —— 未碰则不传该字段(保持原三态)
+function pfPacksChanged() {
+  const had = Array.isArray(UD.edit.packs) ? UD.edit.packs : [];
+  if (had.length === 0 && PE.packs.size === 0) return false;
+  return !(had.length === PE.packs.size && had.every(n => PE.packs.has(n)));
+}
+function pfPacksDesc() {
+  return PE.packs.size ? [...PE.packs].join(' + ') : '清空(逐维采样)';
+}
+function pfRender() {
+  const box = document.getElementById('pfBox');
+  if (!box || !PE) return;
+  let h = '<div class="pta" style="margin-top:8px">';
+  // 风格包筹码行(同 PC renderPacks)
+  h += '<div class="slabel">风格包<span style="font-weight:400;color:var(--muted)"> (出图基线, 与 PC/安卓一致)</span></div><div class="srow">';
+  for (const p of PE.packList) {
+    h += '<button class="schip' + (PE.packs.has(p.name) ? ' like' : '') + '" onclick="pfTogglePack(\'' + esc(p.name) + '\')">' + esc(p.name) + '</button>';
+  }
+  h += '</div>';
+  // 维度页签(照 PC dim-tabs 下划线式, 与药丸筹码分形)
+  h += '<div class="dtabs">';
+  PE.dims.forEach((d, i) => {
+    h += '<button class="ptab' + (i === PE.di ? ' on' : '') + '" onclick="pfTab(' + i + ')">' + esc(d.name) + '</button>';
+  });
+  h += '</div>';
+  // 三态筹码(当前维度全词条)
+  const dim = PE.dims[PE.di];
+  if (dim) {
+    h += '<div class="srow">';
+    for (const v of dim.values) {
+      const key = dim.id + '/' + v.id;
+      const a = PE.answers[key] || 0;
+      const cls = a === 1 ? ' like' : a === 2 ? ' dis' : (pfCovered(key) ? ' cov' : '');
+      const mark = a === 1 ? ' ✓' : a === 2 ? ' ✕' : '';
+      h += '<button class="schip' + cls + '" onclick="pfCycle(\'' + esc(key) + '\')">' + esc(v.name) + mark + '</button>';
+    }
+    h += '</div>';
+  }
+  h += '<div class="mut11" style="margin-top:6px">点一下=喜欢✓ · 再点=不喜欢✕ · 再点=取消; 描边=在选中包内。保存才生效。</div>';
+  h += '<div style="margin-top:8px"><button class="tbtn pri" onclick="pfSave()">保存</button> ' +
+    '<button class="tbtn" onclick="pfToggle()">收起</button></div>';
+  h += '</div>';
+  box.innerHTML = h;
+}
+// 保存: 全量重建(✓0.9/✕0.05/未选0.3, 对齐 survey.Apply) + 存量点踩保留 → 摘要确认 → POST
+async function pfSave() {
+  const ed = UD.edit;
+  let toLike = 0, toDis = 0, toNone = 0;
+  for (const k in PE.answers) {
+    const a = PE.answers[k] || 0, o = PE.origAnswers[k] || 0;
+    if (a === o) continue;
+    if (a === 1) toLike++;
+    else if (a === 2) toDis++;
+    else toNone++;
+  }
+  const packsChanged = pfPacksChanged();
+  // 失效清理: 原画像中词典已没有的键(全量重建后自然消失)
+  let dead = 0;
+  const orig = ed.profile || {};
+  for (const k in orig) if (!(k in PE.answers)) dead++;
+  if (!toLike && !toDis && !toNone && !packsChanged && !dead) {
+    prAsk('无改动', '<div>偏好没有变化。</div>', '知道了', true);
+    return;
+  }
+  const sum = '<div>提交对该用户的偏好微调?</div><div class="sump">' +
+    '词条: 喜欢+' + toLike + ' · 点踩+' + toDis + ' · 取消' + toNone +
+    (dead ? ' · <span class="bad">失效清理 ' + dead + '</span>' : '') +
+    '<br>风格包: ' + (packsChanged ? esc(pfPacksDesc()) : '不变') + '</div>' +
+    '<div class="mut11">保存后 profile_version+1, 该用户安卓/PC 下次同步生效; 仅影响此用户。</div>';
+  if (!(await prAsk('确认保存偏好?', sum, '确认保存'))) return;
+  // 全量重建 profile(词典内全量, 与 PC survey.Apply 同语义)
+  const profile = {};
+  for (const d of PE.dims) {
+    for (const v of d.values) {
+      const k = d.id + '/' + v.id;
+      const a = PE.answers[k] || 0;
+      profile[k] = a === 1 ? 0.9 : a === 2 ? 0.05 : 0.3;
+    }
+  }
+  // 点踩 = ✕键 + 存量条目保留(已知维度的键由筹码状态重建; 文本/未知维度遗留原样带过, 后端修剪死键)
+  const dimIds = new Set(PE.dims.map(d => d.id));
+  const disliked = [];
+  for (const k in PE.answers) if (PE.answers[k] === 2) disliked.push(k);
+  for (const e of ed.disliked || []) {
+    const i = e.indexOf('/');
+    if (!(i > 0 && dimIds.has(e.slice(0, i)))) disliked.push(e);
+  }
+  const body = { profile, disliked };
+  if (packsChanged) body.packs = [...PE.packs];
+  let j = null;
+  try {
+    const r = await fetch('/api/v1/admin/users/' + encodeURIComponent(UD.user.id) + '/profile' + location.search, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    j = await r.json();
+  } catch (e) { /* j stays null */ }
+  if (!j || !j.success) {
+    prAsk('保存失败', '<div class="bad">' + esc((j && j.error) || '网络错误') + '</div>', '知道了', true);
+    return;
+  }
+  const d = j.data || {};
+  let msg = '已保存 · profile_version → ' + d.profile_version;
+  if (d.pruned_weights || d.pruned_disliked) {
+    msg += '<br>清理失效词条: 权重 ' + (d.pruned_weights || 0) + ' · 点踩 ' + (d.pruned_disliked || 0);
+  }
+  PE = null;
+  await prAsk('保存成功', '<div>' + msg + '</div>', '好', true);
+  openUser(UD.user.id);
+}
+
 function drawPf() {
   hbar('cPacks', D.packs || [], ACC[0]);
   hbar('cDis', D.dislikes || [], '#f87171');
@@ -430,7 +701,354 @@ function drawSy() {
     ]
   });
 }
-const TABDRAW = {ov:drawOv, us:function(){}, op:drawOp, gn:drawGn, sy:drawSy};
+// ---- 提示词编辑器: 状态与加载 ----
+let PRV = null;   // 服务端视图(GET 响应)
+let PRW = null;   // raw 工作副本(保存时整份回传)
+let PRE = null;   // 正在编辑的词条 ID(null=未编辑, "__new__"=新增)
+let PRDirty = false;
+
+async function prLoad() {
+  try {
+    const r = await fetch('/api/v1/admin/prompts' + location.search);
+    const j = await r.json();
+    if (!j.success) { prMsg('加载失败: ' + (j.error || '')); return; }
+    PRV = j.data;
+    PRW = JSON.parse(JSON.stringify(PRV.raw || {}));
+    PRE = null; PRDirty = false;
+    prRender();
+  } catch (e) { prMsg('加载失败: ' + e); }
+}
+function prMsg(t) { const e = document.getElementById('prMsg2'); if (e) e.textContent = t || ''; }
+
+function prRender() {
+  if (!PRV) return;
+  document.getElementById('prStatus').textContent = PRV.status || '—';
+  document.getElementById('prSysSrc').textContent = PRV.system_source === 'file' ? '外置' : '内置';
+  document.getElementById('prBakN').textContent = String((PRV.backups || []).length);
+  const ta = document.getElementById('prSys');
+  if (!PRDirty) ta.value = PRV.system_prompt || '';
+  // 维度过滤选项
+  const sel = document.getElementById('prDimF');
+  const cur = sel.value;
+  let oh = '<option value="">全部维度</option>';
+  (PRV.dims || []).forEach(d => { oh += '<option value="' + esc(d.id) + '">' + esc(d.name) + '</option>'; });
+  sel.innerHTML = oh;
+  if (cur) sel.value = cur;
+  prRenderEntries();
+  prRenderDeleted();
+  prRenderBackups();
+}
+
+const TABDRAW = {ov:drawOv, us:function(){}, op:drawOp, gn:drawGn, sy:drawSy, pr:function(){ if(!PRV) prLoad(); }};
+
+// ---- 提示词编辑器: 列表渲染 ----
+function prBadge(st) {
+  if (st === 'added') return '<span class="badge b-new">新增</span>';
+  if (st === 'changed') return '<span class="badge b-chg">已改</span>';
+  if (st === 'removed') return '<span class="badge b-del">已删除</span>';
+  return '<span class="badge b-same">同内置</span>';
+}
+function prRefs(e) {
+  let h = '';
+  if (e.pack_refs && e.pack_refs.length) h += '<span class="ref-warn">包×' + e.pack_refs.length + '</span> ';
+  if (e.user_refs) h += '<span class="ref-warn">用户×' + e.user_refs + '</span>';
+  return h || '<span class="mut11">—</span>';
+}
+function prRenderEntries() {
+  const tb = document.getElementById('prTb');
+  if (!PRV) return;
+  const fd = document.getElementById('prDimF').value;
+  const fs = document.getElementById('prStatF').value;
+  const q = document.getElementById('prSearch').value.trim().toLowerCase();
+  const dimCN = {};
+  (PRV.dims || []).forEach(d => { dimCN[d.id] = d.name; });
+  let rows = '';
+  if (PRE === '__new__') rows += prEditRow({ id: '', dim: '', name: '', prompt: '', menu: '' });
+  let shown = 0;
+  (PRV.entries || []).forEach(e => {
+    if (e.removed) return;
+    if (fd && e.dim !== fd) return;
+    if (fs && e.status !== fs) return;
+    if (q && (e.id + ' ' + (e.name || '') + ' ' + (e.prompt || '')).toLowerCase().indexOf(q) < 0) return;
+    shown++;
+    const menu = e.menu ? '<div class="mut11">素材库: ' + esc(e.menu.substring(0, 90)) + (e.menu.length > 90 ? '…' : '') + '</div>' : '';
+    const editing = PRE === e.id;
+    rows += '<tr' + (editing ? ' class="pedit"' : '') + '><td>' + prBadge(e.status) + '</td><td>' + esc(e.name || '') +
+      '</td><td><code>' + esc(e.id) + '</code></td><td>' + esc(dimCN[e.dim] || e.dim) + '</td>' +
+      '<td>' + esc(e.prompt.substring(0, 100)) + (e.prompt.length > 100 ? '…' : '') + menu + '</td>' +
+      '<td>' + prRefs(e) + '</td>' +
+      '<td><button class="tbtn sm" data-act="edit" data-id="' + esc(e.id) + '">编辑</button> ' +
+      '<button class="tbtn sm danger" data-act="del" data-id="' + esc(e.id) + '">删除</button></td></tr>';
+    if (editing) rows += prEditRow(e);
+  });
+  tb.innerHTML = rows || '<tr><td colspan="7" class="mut11">无匹配词条</td></tr>';
+  document.getElementById('prCount').textContent = '显示 ' + shown + ' / ' + ((PRV.entries || []).filter(x => !x.removed).length);
+}
+function prRenderDeleted() {
+  const tb = document.getElementById('prDelTb');
+  if (!PRV) return;
+  const dimCN = {};
+  (PRV.dims || []).forEach(d => { dimCN[d.id] = d.name; });
+  let rows = '';
+  (PRV.entries || []).forEach(e => {
+    if (!e.removed) return;
+    rows += '<tr><td>' + esc(e.name || '') + '</td><td><code>' + esc(e.id) + '</code></td><td>' + esc(dimCN[e.dim] || e.dim) +
+      '</td><td>' + esc(e.prompt.substring(0, 70)) + '</td><td>' + prRefs(e) + '</td>' +
+      '<td><button class="tbtn sm" data-act="restore" data-id="' + esc(e.id) + '">恢复</button></td></tr>';
+  });
+  tb.innerHTML = rows || '<tr><td colspan="6" class="mut11">无已删除词条</td></tr>';
+}
+function prRenderBackups() {
+  const tb = document.getElementById('prBakTb');
+  if (!PRV) return;
+  let rows = '';
+  (PRV.backups || []).forEach(b => {
+    rows += '<tr><td><code>' + esc(b.file) + '</code></td><td class="mut11">' + esc(b.at) + '</td>' +
+      '<td><button class="tbtn sm danger" data-act="rb" data-file="' + esc(b.file) + '">回滚</button></td></tr>';
+  });
+  tb.innerHTML = rows || '<tr><td colspan="3" class="mut11">暂无备份(每次保存前自动生成)</td></tr>';
+}
+
+// ---- 提示词编辑器: 行内编辑与保存 ----
+function prEditRow(e) {
+  const isNew = PRE === '__new__';
+  const idCell = isNew ? '<input class="pti" id="prEId" placeholder="id(小写字母开头)" style="width:130px">' :
+    '<code>' + esc(e.id) + '</code><span class="mut11"> (ID不可改)</span>';
+  const dimOpts = (PRV.dims || []).map(d => '<option value="' + esc(d.id) + '"' + (d.id === e.dim ? ' selected' : '') + '>' + esc(d.name) + '</option>').join('');
+  const dimCell = isNew ? '<select class="pti" id="prEDim" style="width:100px">' + dimOpts + '</select>' :
+    '<span class="mut11">' + esc(e.dim) + '</span>';
+  const nameVal = esc(isNew ? '' : (e.name || ''));
+  const promptVal = esc(isNew ? '' : (e.prompt || ''));
+  const menuVal = esc(isNew ? '' : (e.menu || ''));
+  return '<tr class="pedit"><td colspan="7" style="padding:10px 12px">' +
+    '<div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:8px">' +
+    '<span class="mut11">ID</span>' + idCell +
+    '<span class="mut11">维度</span>' + dimCell +
+    '<span class="mut11">中文名</span><input class="pti" id="prEName" value="' + nameVal + '" style="width:130px">' +
+    '</div>' +
+    '<div class="mut11" style="margin-bottom:3px">方向词 Prompt (英文, 给 LLM 的参考片段)</div>' +
+    '<textarea class="pta" id="prEPrompt" rows="3" spellcheck="false">' + promptVal + '</textarea>' +
+    '<div class="mut11" style="margin:8px 0 3px">素材库 Menu (可选; 格式: 类目: 词1, 词2; 类目2: 词3)</div>' +
+    '<textarea class="pta" id="prEMenu" rows="2" spellcheck="false" placeholder="留空 = 无素材库">' + menuVal + '</textarea>' +
+    '<div class="row" style="gap:8px;margin-top:9px">' +
+    '<button class="tbtn pri" data-act="save">保存此词条</button>' +
+    '<button class="tbtn" data-act="cancel">取消</button>' +
+    '<span class="mut11">保存会先弹摘要确认; 生效免重启</span>' +
+    '</div></td></tr>';
+}
+
+async function prSave() {
+  const body = JSON.stringify(PRW);
+  try {
+    const r = await fetch('/api/v1/admin/prompts' + location.search, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body
+    });
+    const j = await r.json();
+    if (!j.success) { await prAsk('保存失败', '<div class="bad">' + esc(j.error || '未知错误') + '</div>', '知道了', true); return false; }
+    PRV = j.data;
+    PRW = JSON.parse(JSON.stringify(PRV.raw || {}));
+    PRE = null; PRDirty = false;
+    prRender();
+    prMsg('已保存 ✓ ' + new Date().toTimeString().substring(0, 8));
+    return true;
+  } catch (e) {
+    await prAsk('保存失败', '<div class="bad">' + esc(String(e)) + '</div>', '知道了', true);
+    return false;
+  }
+}
+
+// ---- 提示词编辑器: 确认弹窗与动作 ----
+function prAsk(title, bodyHTML, okText, onlyOk) {
+  return new Promise(resolve => {
+    document.getElementById('prModalTitle').textContent = title;
+    document.getElementById('prModalBody').innerHTML = bodyHTML;
+    const ok = document.getElementById('prModalOk');
+    const no = document.getElementById('prModalNo');
+    ok.textContent = okText || '确认';
+    no.style.display = onlyOk ? 'none' : '';
+    document.getElementById('prModal').style.display = 'flex';
+    function done(v) {
+      document.getElementById('prModal').style.display = 'none';
+      ok.onclick = null; no.onclick = null;
+      resolve(v);
+    }
+    ok.onclick = () => done(true);
+    no.onclick = () => done(false);
+  });
+}
+
+function prFind(id) { return (PRV.entries || []).find(x => x.id === id); }
+
+// 编辑: 摘要确认后写入工作副本并保存
+async function prDoEdit(id) {
+  const isNew = id === '__new__';
+  const e = isNew ? { id: '', dim: document.getElementById('prDimF').value || 'subject', name: '', prompt: '', menu: '' } : prFind(id);
+  if (!e) return;
+  const newId = (document.getElementById('prEId') || {}).value;
+  const newDim = (document.getElementById('prEDim') || {}).value;
+  const name = (document.getElementById('prEName') || {}).value.trim();
+  const prompt = (document.getElementById('prEPrompt') || {}).value;
+  const menu = (document.getElementById('prEMenu') || {}).value;
+  if (isNew) {
+    const nid = (newId || '').trim();
+    if (!/^[a-z][a-z0-9_-]{0,39}$/.test(nid)) { prAsk('无法保存', '<div class="bad">ID 须小写字母开头, 可含数字/_/-, ≤40字符</div>', '知道了', true); return; }
+    if (!name || name.length > 40) { prAsk('无法保存', '<div class="bad">中文名需 1~40 字</div>', '知道了', true); return; }
+    if (!prompt.trim()) { prAsk('无法保存', '<div class="bad">方向词 Prompt 不能为空</div>', '知道了', true); return; }
+    if (prFind(nid)) { prAsk('无法保存', '<div class="bad">ID 已存在: ' + esc(nid) + '</div>', '知道了', true); return; }
+    const sum = '<div>新增词条</div><div class="sump">ID: <code>' + esc(nid) + '</code><br>维度: ' + esc(newDim) +
+      '<br>中文名: ' + esc(name) + '<br>方向词: ' + esc(prompt.substring(0, 150)) + (prompt.length > 150 ? '…' : '') +
+      (menu ? '<br>素材库: ' + esc(menu.substring(0, 100)) + (menu.length > 100 ? '…' : '') : '') + '</div>';
+    if (!(await prAsk('确认新增词条?', sum, '确认新增'))) return;
+    PRW.values = PRW.values || {};
+    PRW.values[nid] = { dim: newDim, name: name, prompt: prompt };
+    if (menu) PRW.values[nid].menu = menu;
+  } else {
+    if (!name || name.length > 40) { prAsk('无法保存', '<div class="bad">中文名需 1~40 字</div>', '知道了', true); return; }
+    if (!prompt.trim()) { prAsk('无法保存', '<div class="bad">方向词 Prompt 不能为空</div>', '知道了', true); return; }
+    const sum = '<div>修改词条「' + esc(e.name) + '」(<code>' + esc(e.id) + '</code>)</div><div class="sump">' +
+      (name !== (e.name || '') ? '中文名: ' + esc(e.name || '(空)') + ' → ' + esc(name) + '<br>' : '') +
+      (prompt !== (e.prompt || '') ? '方向词: ' + esc((e.prompt || '(空)').substring(0, 120)) + ' → ' + esc(prompt.substring(0, 120)) + (prompt.length > 120 ? '…' : '') + '<br>' : '') +
+      (menu !== (e.menu || '') ? '素材库: ' + esc((e.menu || '(无)').substring(0, 100)) + ' → ' + esc(menu.substring(0, 100) || '(无)') : '') + '</div>';
+    if (!(await prAsk('确认修改?', sum, '确认保存'))) return;
+    PRW.values = PRW.values || {};
+    const ov = PRW.values[e.id] || {};
+    ov.prompt = prompt;
+    ov.menu = menu;
+    ov.name = name;
+    PRW.values[e.id] = ov;
+  }
+  await prSave();
+}
+
+// 删除: 展示引用风险后软删(进 removed) / 新增词条则直接移除
+async function prDoDel(id) {
+  const e = prFind(id);
+  if (!e) return;
+  let risk = '';
+  if (e.pack_refs && e.pack_refs.length) risk += '<div class="bad">被风格包引用: ' + esc(e.pack_refs.join('、')) + '</div>';
+  if (e.user_refs) risk += '<div class="bad">被 ' + e.user_refs + ' 个用户画像引用(权重或点踩)</div>';
+  if (!risk) risk = '<div class="mut11">无引用</div>';
+  const body = '<div>删除词条「' + esc(e.name) + '」(<code>' + esc(e.id) + '</code>)?</div>' +
+    '<div class="sump">' + risk + '</div>' +
+    '<div class="mut11" style="margin-top:6px">' + (e.status === 'added' ? '新增词条: 从配置直接移除。' : '内置词条: 进入已删除列表可随时恢复; 用户画像孤儿键由「全库扫描」清理。') + '</div>';
+  if (!(await prAsk('确认删除', body, '确认删除'))) return;
+  PRW.values = PRW.values || {};
+  if (e.status === 'added') {
+    delete PRW.values[e.id];
+  } else {
+    PRW.removed = PRW.removed || [];
+    if (PRW.removed.indexOf(e.id) < 0) PRW.removed.push(e.id);
+  }
+  await prSave();
+}
+
+async function prDoRestore(id) {
+  const e = prFind(id);
+  if (!e) return;
+  if (!(await prAsk('恢复词条', '<div>恢复「' + esc(e.name) + '」(<code>' + esc(e.id) + '</code>)?</div><div class="mut11">恢复后重新进入出图轮换。</div>', '确认恢复'))) return;
+  PRW.removed = (PRW.removed || []).filter(x => x !== id);
+  await prSave();
+}
+
+async function prDoRollback(file) {
+  if (!(await prAsk('回滚配置', '<div>回滚到备份 <code>' + esc(file) + '</code>?</div><div class="bad">当前内容会先自动备份, 不会丢失。</div>', '确认回滚'))) return;
+  try {
+    const r = await fetch('/api/v1/admin/prompts/rollback' + location.search, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file: file })
+    });
+    const j = await r.json();
+    if (!j.success) { await prAsk('回滚失败', '<div class="bad">' + esc(j.error || '未知错误') + '</div>', '知道了', true); return; }
+    PRV = j.data; PRW = JSON.parse(JSON.stringify(PRV.raw || {})); PRE = null; PRDirty = false;
+    prRender();
+    prMsg('已回滚到 ' + file);
+  } catch (e) { await prAsk('回滚失败', '<div class="bad">' + esc(String(e)) + '</div>', '知道了', true); }
+}
+
+// 系统提示词: diff 确认后保存
+async function prSaveSys() {
+  if (!PRV) return;
+  const nv = document.getElementById('prSys').value;
+  const ov = PRV.system_prompt || '';
+  if (nv === ov) { prMsg('系统提示词无改动'); return; }
+  const diff = prDiffHTML(ov, nv);
+  if (!(await prAsk('保存系统提示词?', diff + '<div class="mut11" style="margin-top:8px">红=删除的行, 绿=新增的行, 灰=未变的行</div>', '确认保存'))) return;
+  PRW.system_prompt = nv;
+  if (await prSave()) prRender();
+}
+async function prResetSys() {
+  if (!PRV) return;
+  if (!(await prAsk('恢复内置系统提示词?', '<div>清除文件中的 system_prompt 覆盖, 回退到编译内置版本。</div><div class="mut11">当前外置内容会保留在备份中, 可回滚找回。</div>', '恢复内置'))) return;
+  PRW.system_prompt = '';
+  PRDirty = false;
+  if (await prSave()) prRender();
+}
+
+// 行级 diff(LCS) → HTML
+function prDiffHTML(oldT, newT) {
+  const a = String(oldT || '').split('\n'), b = String(newT || '').split('\n');
+  const m = a.length, n = b.length;
+  const dp = [];
+  for (let i = 0; i <= m; i++) dp.push(new Array(n + 1).fill(0));
+  for (let i = m - 1; i >= 0; i--) for (let j = n - 1; j >= 0; j--)
+    dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const out = [];
+  let i = 0, j = 0;
+  while (i < m && j < n) {
+    if (a[i] === b[j]) { out.push(['=', a[i]]); i++; j++; }
+    else if (dp[i + 1][j] >= dp[i][j + 1]) { out.push(['-', a[i]]); i++; }
+    else { out.push(['+', b[j]]); j++; }
+  }
+  while (i < m) { out.push(['-', a[i]]); i++; }
+  while (j < n) { out.push(['+', b[j]]); j++; }
+  let h = '<div style="max-height:340px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:8px">';
+  for (const [t, line] of out) {
+    if (t === '=') h += '<div class="diff-ctx">  ' + esc(line) + '</div>';
+    else if (t === '-') h += '<div class="diff-old">- ' + esc(line) + '</div>';
+    else h += '<div class="diff-new">+ ' + esc(line) + '</div>';
+  }
+  return h + '</div>';
+}
+
+// ---- 提示词编辑器: 事件绑定 ----
+(function prInit() {
+  const sysTa = document.getElementById('prSys');
+  if (sysTa) sysTa.addEventListener('input', () => { PRDirty = true; });
+  const on = (id, ev, fn) => { const e = document.getElementById(id); if (e) e.addEventListener(ev, fn); };
+  on('prSysSave', 'click', prSaveSys);
+  on('prSysReset', 'click', prResetSys);
+  on('prReload', 'click', () => prLoad());
+  on('prAdd', 'click', () => {
+    if (!PRV) return;
+    PRE = '__new__';
+    prRenderEntries();
+    const el = document.getElementById('prEName'); if (el) el.focus();
+  });
+  on('prDimF', 'change', () => prRenderEntries());
+  on('prStatF', 'change', () => prRenderEntries());
+  on('prSearch', 'input', () => prRenderEntries());
+  const bind = (id, fn) => {
+    const tb = document.getElementById(id);
+    if (!tb) return;
+    tb.addEventListener('click', ev => {
+      const b = ev.target.closest('button[data-act]');
+      if (!b) return;
+      fn(b.dataset.act, b.dataset.id || b.dataset.file);
+    });
+  };
+  bind('prTb', (act, id) => {
+    if (act === 'edit') { PRE = id; prRenderEntries(); const el = document.getElementById('prEPrompt'); if (el) el.focus(); }
+    else if (act === 'del') prDoDel(id);
+  });
+  bind('prDelTb', (act, id) => { if (act === 'restore') prDoRestore(id); });
+  bind('prBakTb', (act, f) => { if (act === 'rb') prDoRollback(f); });
+  // 编辑行内按钮(事件委托到表格, 行是动态的)
+  document.getElementById('prTb').addEventListener('click', ev => {
+    const b = ev.target.closest('button[data-act]');
+    if (!b) return;
+    if (b.dataset.act === 'save') prDoEdit(PRE);
+    else if (b.dataset.act === 'cancel') { PRE = null; prRenderEntries(); }
+  });
+})();
 document.querySelectorAll('nav button').forEach(b=>{
   b.onclick = ()=>{
     document.querySelectorAll('nav button').forEach(x=>x.classList.remove('on'));
@@ -460,6 +1078,7 @@ async function pollStatus(){
   }
   setText('kLLMConn', d.llm_conn); setText('kLLMBal', d.llm_bal);
   setText('kKOss', d.oss); setText('kKOssLink', d.oss_link);
+  setText('kPromptsConf', d.prompts_conf);
   setText('kSched', d.sched_card); setText('kAgent', d.agent_card);
   setText('kTodayGen', d.today_gen); setText('kTodayOK', d.today_ok);
   setText('kRate', d.rate); setText('kTodayImgDL', d.today_img);
@@ -526,19 +1145,20 @@ type userTblRow struct {
 	Disabled                            bool
 }
 
-// cnLabel 维度值中文名(词典缺失回退英文键)。
-func cnLabel(dim, val string) string {
+// cnLabel 维度值中文名(词典缺失回退英文键; dict=nil 回退内置)。
+func cnLabel(dict []taxonomy.Dimension, dim, val string) string {
 	if val == "" {
 		return "—"
 	}
-	if v := taxonomy.ValueOf(dim, val); v != nil && v.NameCN != "" {
+	if v := taxonomy.ValueOfIn(dict, dim, val); v != nil && v.NameCN != "" {
 		return v.NameCN
 	}
 	return val
 }
 
 // dimTops 解析画像:各维度"未点踩的最高权重"标签(并列全显, 最多 5 个 + 溢出计数)。无有效值返回 "—"。
-func dimTops(profileJSON, dislikedJSON string) map[string]string {
+// dict=运行时词典(nil 回退内置), 供新词条/改名显示中文。
+func dimTops(dict []taxonomy.Dimension, profileJSON, dislikedJSON string) map[string]string {
 	out := map[string]string{}
 	for _, d := range taxonomy.Dimensions {
 		out[d.ID] = "—"
@@ -583,7 +1203,7 @@ func dimTops(profileJSON, dislikedJSON string) map[string]string {
 				names = append(names, fmt.Sprintf("+%d", len(tops)-5))
 				break
 			}
-			names = append(names, cnLabel(d.ID, t))
+			names = append(names, cnLabel(dict, d.ID, t))
 		}
 		out[d.ID] = strings.Join(names, " / ")
 	}
@@ -632,7 +1252,7 @@ func topN(m map[string]int, n int) [][2]any {
 }
 
 // buildPrefAgg 聚合全部用户画像:风格包分布 / 各维声明喜欢计数 / 点踩计数。
-func buildPrefAgg(rows []store.UserPrefRow) (packs map[string]int, likes map[string]map[string]int, dislikes map[string]int) {
+func buildPrefAgg(dict []taxonomy.Dimension, rows []store.UserPrefRow) (packs map[string]int, likes map[string]map[string]int, dislikes map[string]int) {
 	packs = map[string]int{}
 	likes = map[string]map[string]int{}
 	dislikes = map[string]int{}
@@ -675,7 +1295,7 @@ func buildPrefAgg(rows []store.UserPrefRow) (packs map[string]int, likes map[str
 			if !ok {
 				continue
 			}
-			dislikes[cnLabel(dim, val)]++
+			dislikes[cnLabel(dict, dim, val)]++
 		}
 		// 声明喜欢(权重达 LikeWeight 且不在点踩清单)
 		for k, v := range w {
@@ -687,7 +1307,7 @@ func buildPrefAgg(rows []store.UserPrefRow) (packs map[string]int, likes map[str
 				continue
 			}
 			if _, ok := likes[dim]; ok {
-				likes[dim][cnLabel(dim, val)]++
+				likes[dim][cnLabel(dict, dim, val)]++
 			}
 		}
 	}
@@ -695,7 +1315,7 @@ func buildPrefAgg(rows []store.UserPrefRow) (packs map[string]int, likes map[str
 }
 
 // buildComboUse 近 30 天出图组合按题材/风格聚合。
-func buildComboUse(rows []store.ComboCountRow) (subj, style map[string]int64) {
+func buildComboUse(dict []taxonomy.Dimension, rows []store.ComboCountRow) (subj, style map[string]int64) {
 	subj, style = map[string]int64{}, map[string]int64{}
 	for _, r := range rows {
 		var m map[string]string
@@ -703,10 +1323,10 @@ func buildComboUse(rows []store.ComboCountRow) (subj, style map[string]int64) {
 			continue
 		}
 		if v := m["subject"]; v != "" {
-			subj[cnLabel("subject", v)] += r.N
+			subj[cnLabel(dict, "subject", v)] += r.N
 		}
 		if v := m["style"]; v != "" {
-			style[cnLabel("style", v)] += r.N
+			style[cnLabel(dict, "style", v)] += r.N
 		}
 	}
 	return
@@ -809,7 +1429,8 @@ func (a *API) handleAdminUserDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 画像: 五维 Top(中文维名) + 点踩(中文)
-	tops := dimTops(pr.Profile, pr.Disliked)
+	dict := a.loadPrompts().dict()
+	tops := dimTops(dict, pr.Profile, pr.Disliked)
 	topsCN := map[string]string{}
 	for _, d := range taxonomy.Dimensions {
 		if v := tops[d.ID]; v != "" && v != "—" {
@@ -822,12 +1443,41 @@ func (a *API) handleAdminUserDetail(w http.ResponseWriter, r *http.Request) {
 		if err := json.Unmarshal([]byte(pr.Disliked), &arr); err == nil {
 			for _, k := range arr {
 				if dim, val, ok := strings.Cut(k, "/"); ok {
-					dislikes = append(dislikes, cnLabel(dim, val))
+					dislikes = append(dislikes, cnLabel(dict, dim, val))
 				}
 			}
 		}
 	}
 	active, _ := a.st.UserLastActive(uid)
+
+	// 偏好微调原料(2026-12-02 三端统一): 原始权重/点踩 + 运行时词典 + 包三态与覆盖(三态筹码编辑器)
+	var rawW map[string]float64
+	if pr.Profile != "" {
+		_ = json.Unmarshal([]byte(pr.Profile), &rawW)
+	}
+	if rawW == nil {
+		rawW = map[string]float64{}
+	}
+	var rawD []string
+	if pr.Disliked != "" {
+		_ = json.Unmarshal([]byte(pr.Disliked), &rawD)
+	}
+	if rawD == nil {
+		rawD = []string{}
+	}
+	dimsEdit := make([]map[string]any, 0, len(dict))
+	for _, d := range dict {
+		vals := make([]map[string]string, 0, len(d.Values))
+		for _, v := range d.Values {
+			vals = append(vals, map[string]string{"id": v.ID, "name": v.NameCN})
+		}
+		dimsEdit = append(dimsEdit, map[string]any{"id": d.ID, "name": d.NameCN, "values": vals})
+	}
+	// 包三态原始值: ""=null(推断) / "[]"=清空 / "[...]"=选中列表(偏好微调筹码行用)
+	var packsAny any
+	if pr.Packs != "" {
+		_ = json.Unmarshal([]byte(pr.Packs), &packsAny)
+	}
 
 	// 配额(今日, PC 与安卓作用域)
 	gLH, gGH, _ := a.st.UsageHour(uid)
@@ -882,6 +1532,10 @@ func (a *API) handleAdminUserDetail(w http.ResponseWriter, r *http.Request) {
 			"disabled": pr.Disabled, "ver": pr.ClientVer,
 			"prompts": pr.PromptCount, "last_prompt": pr.LastPromptAt,
 			"packs": packCN(pr.Packs), "tops": topsCN, "dislikes": dislikes,
+		},
+		"edit": map[string]any{
+			"profile": rawW, "disliked": rawD, "dims": dimsEdit,
+			"packs": packsAny, "pack_list": dictPacksOf(dict),
 		},
 		"quota": map[string]any{
 			"gen_hour": a.genHour, "gen_day": a.genDay,
@@ -1055,13 +1709,14 @@ func (a *API) handleAdminStatus(w http.ResponseWriter, r *http.Request) {
 	ossSt, ossLink := a.ossStatusText()
 	qQ, qR, _ := a.st.JobCounts()
 	writeOK(w, map[string]any{
-		"lights":     a.buildLights(),
-		"sched_card": fmt.Sprintf("%s · 待领%d 渲染中%d", a.schedStatusText(), qQ, qR),
-		"agent_card": a.agentStatusText(),
-		"llm_conn":   llmConn,
-		"llm_bal":    llmBal,
-		"oss":        ossSt,
-		"oss_link":   ossLink,
+		"lights":       a.buildLights(),
+		"sched_card":   fmt.Sprintf("%s · 待领%d 渲染中%d", a.schedStatusText(), qQ, qR),
+		"agent_card":   a.agentStatusText(),
+		"llm_conn":     llmConn,
+		"llm_bal":      llmBal,
+		"oss":          ossSt,
+		"oss_link":     ossLink,
+		"prompts_conf": a.promptsConfStatus(),
 		"today_gen":  todayGen,
 		"today_ok":   todayOK,
 		"rate":       rate,
@@ -1081,9 +1736,10 @@ func (a *API) handleAdmin(w http.ResponseWriter, r *http.Request) {
 
 	// ---- 用户 + 画像 ----
 	prefRows, _ := a.st.AdminUserPrefRows()
+	dict := a.loadPrompts().dict()
 	userRows := make([]userTblRow, 0, len(prefRows))
 	for _, pr := range prefRows {
-		tops := dimTops(pr.Profile, pr.Disliked)
+		tops := dimTops(dict, pr.Profile, pr.Disliked)
 		disN := 0
 		if pr.Disliked != "" {
 			var arr []string
@@ -1204,10 +1860,10 @@ func (a *API) handleAdmin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	comboRows, _ := a.st.ComboFreq(30)
-	useSubj, useStyle := buildComboUse(comboRows)
+	useSubj, useStyle := buildComboUse(dict, comboRows)
 
 	// ---- 偏好聚合 ----
-	packs, likes, dislikes := buildPrefAgg(prefRows)
+	packs, likes, dislikes := buildPrefAgg(dict, prefRows)
 	likeOut := map[string][][2]any{}
 	for _, d := range taxonomy.Dimensions {
 		likeOut[d.ID] = reversePairs(topN(likes[d.ID], 10))
@@ -1253,6 +1909,7 @@ func (a *API) handleAdmin(w http.ResponseWriter, r *http.Request) {
 	data["KLLMConn"], data["KLLMBal"] = llmConn, llmBal
 	ossSt, ossLink := a.ossStatusText()
 	data["KOss"], data["KOssLink"] = ossSt, ossLink
+	data["KPROMPTS"] = a.promptsConfStatus()
 
 	verRows, _ := a.st.DeviceVerDist()
 	verMapPC, verMapAndroid := map[string]int64{}, map[string]int64{}
@@ -1336,7 +1993,11 @@ func (a *API) registerAdmin(mux *http.ServeMux, wrap func(http.HandlerFunc) http
 	mux.Handle("GET /admin", wrap(a.handleAdmin))
 	mux.Handle("POST /api/v1/admin/users/delete", wrap(a.handleAdminDeleteUser))
 	mux.Handle("GET /api/v1/admin/users/{uid}/detail", wrap(a.handleAdminUserDetail))
+	mux.Handle("POST /api/v1/admin/users/{uid}/profile", wrap(a.handleAdminUserProfileSave))
 	mux.Handle("GET /api/v1/admin/status", wrap(a.handleAdminStatus))
+	mux.Handle("GET /api/v1/admin/prompts", wrap(a.handleAdminPromptsGet))
+	mux.Handle("POST /api/v1/admin/prompts", wrap(a.handleAdminPromptsSave))
+	mux.Handle("POST /api/v1/admin/prompts/rollback", wrap(a.handleAdminPromptsRollback))
 	mux.Handle("GET /admin/migrate-oss", wrap(a.handleMigrateOSS))
 	mux.Handle("GET /admin/echarts.min.js", wrap(a.handleEcharts))
 }

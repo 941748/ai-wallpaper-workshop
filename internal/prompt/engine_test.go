@@ -102,6 +102,34 @@ func TestComposeExploresSometimes(t *testing.T) {
 
 func contains(s, sub string) bool { return strings.Contains(s, sub) }
 
+// TestAssembleNegativeKeyResolve 点踩两种形态(2026-12-02): dim/val 键实时解析为词条描述;
+// 已删词条死键跳过不进负面; 问卷存量文本原样拼入。
+func TestAssembleNegativeKeyResolve(t *testing.T) {
+	p := config.NewProfile()
+	p.Disliked = []string{
+		"style/ink",       // 活键 → 解析为 ink 的 prompt
+		"style/ghostval",  // 死键(词典无此值) → 跳过
+		"nonsense/text",   // 未知维度键形态 → 当文本原样
+		"legacy fragment", // 存量文本 → 原样
+	}
+	neg := assembleNegative(p, nil)
+	if !contains(neg, taxonomy.ValueOf(taxonomy.DimStyle, "ink").Prompt) {
+		t.Fatalf("活键未解析为词条描述: %s", neg)
+	}
+	if contains(neg, "style/ghostval") {
+		t.Fatalf("死键不应拼进负面词: %s", neg)
+	}
+	if !contains(neg, "nonsense/text") || !contains(neg, "legacy fragment") {
+		t.Fatalf("文本形态点踩应原样保留: %s", neg)
+	}
+	// 去重: 键解析结果与存量文本重复只拼一次
+	p.Disliked = []string{"style/ink", taxonomy.ValueOf(taxonomy.DimStyle, "ink").Prompt}
+	neg2 := assembleNegative(p, nil)
+	if strings.Count(neg2, taxonomy.ValueOf(taxonomy.DimStyle, "ink").Prompt) != 1 {
+		t.Fatalf("重复片段应去重: %s", neg2)
+	}
+}
+
 // ---------- 自定义关键词 ----------
 
 func TestComposeCustomKeywords(t *testing.T) {
@@ -272,5 +300,44 @@ func TestInferPacks(t *testing.T) {
 	empty.Packs = []string{}
 	if got := activePacks(empty); len(got) != 0 {
 		t.Fatalf("显式清空不应推断, got %v", got)
+	}
+}
+
+// TestNewEntryExemptsPackFilter 方案B(2026-12-01): 运行时词典新增词条豁免包过滤,
+// 包用户立即可抽到; 内置非包词条仍被一图一包挡住。
+func TestNewEntryExemptsPackFilter(t *testing.T) {
+	// 运行时词典 = 内置 + 新增 subject 词条
+	dict := make([]taxonomy.Dimension, len(taxonomy.Dimensions))
+	copy(dict, taxonomy.Dimensions)
+	for i := range dict {
+		dict[i].Values = append([]taxonomy.Value(nil), taxonomy.Dimensions[i].Values...)
+	}
+	for i := range dict {
+		if dict[i].ID == taxonomy.DimSubject {
+			dict[i].Values = append(dict[i].Values,
+				taxonomy.Value{ID: "zztestnew", NameCN: "测试新词条", Prompt: "brand new subject"})
+		}
+	}
+	p := packProfile("国风仙侠")
+	rng := rand.New(rand.NewSource(7))
+	sawNew := false
+	for i := 0; i < 400; i++ {
+		s := Compose(p, rng, Options{Dict: dict})
+		sub := s.Combo[taxonomy.DimSubject]
+		if sub == "zztestnew" {
+			sawNew = true
+			continue
+		}
+		// 非新增词条必须仍来自所选包(一图一包对内置词条不变)
+		pack := taxonomy.PackByName("国风仙侠")
+		assertIn(t, "subject", sub, pack.Values(taxonomy.DimSubject), "pack-coherence")
+	}
+	if !sawNew {
+		t.Fatal("新增词条未进入包用户轮换池(方案B豁免失效)")
+	}
+	// assemble 应包含新词条的 prompt
+	pos := assemble(map[string]string{taxonomy.DimSubject: "zztestnew"}, dict)
+	if !contains(pos, "brand new subject") {
+		t.Fatalf("assemble 未取到新词条 prompt: %s", pos)
 	}
 }

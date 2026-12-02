@@ -22,7 +22,7 @@ func TestPullRemoteProfile(t *testing.T) {
 		Custom:         []string{"猫咪"},
 		Packs:          []string{"写实美女"},
 	}
-	p, ok := pullRemoteProfile(dir, cfg, remote)
+	p, ok := PullRemoteProfile(dir, cfg, remote)
 	if !ok {
 		t.Fatal("应应用更新")
 	}
@@ -46,11 +46,11 @@ func TestPullRemoteProfile(t *testing.T) {
 	}
 
 	// 2) 同版本 → 不应用
-	if _, ok := pullRemoteProfile(dir, cfg, &cloud.RemoteProfile{ProfileVersion: 4}); ok {
+	if _, ok := PullRemoteProfile(dir, cfg, &cloud.RemoteProfile{ProfileVersion: 4}); ok {
 		t.Fatal("同版本不应应用")
 	}
 	// 3) 落后版本 → 不应用
-	if _, ok := pullRemoteProfile(dir, cfg, &cloud.RemoteProfile{ProfileVersion: 2}); ok {
+	if _, ok := PullRemoteProfile(dir, cfg, &cloud.RemoteProfile{ProfileVersion: 2}); ok {
 		t.Fatal("落后版本不应应用")
 	}
 
@@ -60,7 +60,7 @@ func TestPullRemoteProfile(t *testing.T) {
 		Profile:        map[string]float64{"subject/cat": 0.9},
 		Packs:          nil,
 	}
-	p2, ok := pullRemoteProfile(dir, cfg, remote2)
+	p2, ok := PullRemoteProfile(dir, cfg, remote2)
 	if !ok || cfg.ProfileVer != 5 {
 		t.Fatalf("二拉: ok=%v pv=%d", ok, cfg.ProfileVer)
 	}

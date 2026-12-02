@@ -23,6 +23,7 @@ import (
 	"wallpaper/internal/install"
 	"wallpaper/internal/scheduler"
 	"wallpaper/internal/store"
+	"wallpaper/internal/tick"
 	"wallpaper/internal/update"
 )
 
@@ -54,6 +55,36 @@ func (b *Bridge) startup(ctx context.Context) {
 	// 无向导(负责人 2026-11-09: 初始化无用户决策点): 首装的注册/默认包/计划任务
 	// 全部后台静默完成, 窗口直接进设置页
 	go b.FirstRunSetup()
+	// 打开客户端立即同步服务端画像(负责人 2026-12-02 拍板; 此前只在整点 tick 同步,
+	// 看板改完偏好打开客户端看不到)。失败静默, 整点 tick 兜底。
+	go b.syncProfileOnStart()
+}
+
+// syncProfileOnStart GUI 启动时拉取服务端画像(与整点 tick 同一条新者胜链路)。
+// 网络调用在锁外(见 ensureIdentity 同规则); 落盘段持锁防与 FirstRunSetup/前端方法竞态。
+// 成功广播 profile-synced, 偏好页开着时即时刷新。
+func (b *Bridge) syncProfileOnStart() {
+	b.mu.Lock()
+	cc := b.cc
+	b.mu.Unlock()
+	if cc == nil {
+		return // 直连模式无云客户端
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	remote, err := cc.GetProfile(ctx)
+	cancel()
+	if err != nil {
+		b.st.Log("启动同步: 拉取服务端画像失败(整点 tick 兜底): %v", err)
+		return
+	}
+	b.mu.Lock()
+	_, ok := tick.PullRemoteProfile(b.dir, b.cfg, remote)
+	pv := b.cfg.ProfileVer
+	b.mu.Unlock()
+	if ok {
+		b.st.Log("启动同步: 已应用服务端画像 pv=%d(旧档备份 profile.json.bak)", pv)
+		b.emit("profile-synced", pv)
+	}
 }
 
 // Boot 返回引导信息(验证 Go↔JS 通道; 前端读版本/数据目录)。
