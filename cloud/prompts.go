@@ -61,7 +61,9 @@ type nextResp struct {
 // LLM 仅负责把组合润色为自然语言画面描述(可融入语境, 不得改动组合); 失败回退本地拼装。
 func (a *API) decidePrompt(ctx context.Context, userID string, req nextReq) nextResp {
 	wf := a.reg.Resolve("")
-	spec := localCompose(req)
+	pc := a.loadPrompts() // prompts.json 热读: 改文件即生效, 免编译免重启
+	dict := pc.dict()     // 运行时词典单次合成(内置−删+增+覆盖), 采样/组装/LLM 参考共用
+	spec := localCompose(req, dict)
 	// P5: 下单尺寸=设备物理屏(全链路物理口径); 渲染限宽由出图机按自身 max_side 自算
 	// (8GB 显存=2048, 更大显存放开直出物理)并放大回物理再交付。屏缺失(0)时回 0, 客户端回退本地兜底尺寸。
 	resp := nextResp{
@@ -71,8 +73,8 @@ func (a *API) decidePrompt(ctx context.Context, userID string, req nextReq) next
 		Reason: "本地引擎(画像加权采样)", Source: "local",
 	}
 	if a.llm.Enabled() {
-		system := a.systemPrompt()
-		user := a.userPrompt(userID, req, spec.Combo)
+		system := a.systemPrompt(pc)
+		user := a.userPrompt(userID, req, spec.Combo, dict)
 		start := time.Now()
 		content, err := a.llm.ChatJSON(ctx, system, user)
 		if err == nil {
@@ -138,8 +140,8 @@ func extractJSON(s string) string {
 }
 
 // localCompose 本地引擎(与客户端一致的加权采样/去重规则; 组合由画像确定, 也是兜底文案的拼装器)。
-// 风格包走"一图一包"采样, 与客户端引擎同规则。
-func localCompose(req nextReq) prompt.Spec {
+// 风格包走"一图一包"采样, 与客户端引擎同规则。dict=运行时词典(词条 Prompt 覆盖已烤入)。
+func localCompose(req nextReq, dict []taxonomy.Dimension) prompt.Spec {
 	p := config.NewProfile()
 	p.Weights = map[string]float64{}
 	for k, v := range req.Profile {
@@ -152,17 +154,19 @@ func localCompose(req nextReq) prompt.Spec {
 		hist = append(hist, prompt.HistoryEntry{At: r.At, Combo: r.Combo, Source: r.Source})
 	}
 	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
-	return prompt.Compose(p, rng, prompt.Options{ForceShake: req.ForceShake, History: hist, CustomKeywords: req.CustomKeywords})
+	return prompt.Compose(p, rng, prompt.Options{ForceShake: req.ForceShake, History: hist,
+		CustomKeywords: req.CustomKeywords, Dict: dict})
 }
 
 // signalDesc 将漂移事件转为供 LLM 理解的描述; 评价类事件附带画面组合。
-func signalDesc(typ string, extra map[string]any) string {
+// dict=运行时词典(nil 回退内置), 供新词条/改名词条显示中文名。
+func signalDesc(typ string, extra map[string]any, dict []taxonomy.Dimension) string {
 	if typ == "liked" || typ == "disliked" {
 		if combo := anyCombo(extra); len(combo) > 0 {
 			if typ == "liked" {
-				return "liked(用户点了喜欢: " + comboDesc(combo) + ")"
+				return "liked(用户点了喜欢: " + comboDesc(combo, dict) + ")"
 			}
-			return "disliked(用户点了不喜欢: " + comboDesc(combo) + ")"
+			return "disliked(用户点了不喜欢: " + comboDesc(combo, dict) + ")"
 		}
 	}
 	return typ
@@ -210,7 +214,16 @@ func anyCombo(extra map[string]any) map[string]string {
 
 // systemPrompt 生成者角色: 组合已定, 只写画面; 矛盾/违和组合可在不偏离偏好的前提下自行取舍发挥。
 // 人物不强加; 女性人物走"精致美女"标准, 性感走含蓄路线, 底线是衣着得体(2026-11-08 定稿)。
-func (a *API) systemPrompt() string {
+// systemPrompt 系统提示词: prompts.json 的 system_prompt 有值即热覆盖, 否则用内置。
+func (a *API) systemPrompt(pc promptsConf) string {
+	if pc.SystemPrompt != "" {
+		return pc.SystemPrompt
+	}
+	return builtinSystemPrompt()
+}
+
+// builtinSystemPrompt 编译内置系统提示词(prompts.json 缺失时的回退)。
+func builtinSystemPrompt() string {
 	return "你是视觉艺术专家。你根据用户提供的 5 个维度信息(风格/题材/配色/氛围/构图), 结合当前的季节、节气、节日、天气等, " +
 		"输出用于 AI 绘画软件的专业的提示词, 以生成符合用户偏好的高清壁纸。\n" +
 		"你的唯一任务: 为给定组合撰写英文自然语言画面描述(供 Z-Image Turbo 出图)。\n" +
@@ -239,18 +252,25 @@ func (a *API) systemPrompt() string {
 		"躺卧场景可用俯拍对角线构图; 场景在纯色影棚/卧室床品/沙发/咖啡厅/窗边逆光/户外自然光之间按组合与语境择优；" +
 		"故事感，可以根据要表达的人物的心态，构想当时人物所处的背景和环境（比如：地铁站、路边、湖边、古镇街道、书店、教室、咖啡厅、运动场等）；" +
 		"以上均为倾向, 请结合画面合理性灵活取舍, 不必逐条硬套。\n" +
-		"8. 输出必须是 JSON 对象: {\"positive\": \"...\", \"reason\": \"一句中文理由\"}, 不得输出 JSON 以外的任何内容。"
+		"8. 输出必须是 JSON 对象: {\"positive\": \"...\", \"reason\": \"一句中文理由\"}, 不得输出 JSON 以外的任何内容。\n" +
+		"9. 题材词条若提供素材库(服装库/场景库/道具库等分类枚举), 请发挥想象力从中自由组合: 每类挑选1~2项构成连贯合理的生活场景, 不要照抄堆砌全部词条; 具体穿戴、场景与道具的搭配由你决定, 但必须与\"最近壁纸记录\"明显不同, 遵守第4条去重要求。"
 }
 
 // userPrompt 构造润色请求: 已定组合(中文 + 各维英文参考片段)与语境(最近记录/漂移/节日/自定义词)。
-func (a *API) userPrompt(userID string, req nextReq, combo map[string]string) string {
+// dict=运行时词典(词条 Prompt/Menu 覆盖已烤入, 新增词条在内)。
+func (a *API) userPrompt(userID string, req nextReq, combo map[string]string, dict []taxonomy.Dimension) string {
 	var refs []string
-	for _, d := range taxonomy.Dimensions {
-		v := taxonomy.ValueOf(d.ID, combo[d.ID])
+	for _, d := range dict {
+		v := taxonomy.ValueOfIn(dict, d.ID, combo[d.ID])
 		if v == nil {
 			continue
 		}
-		refs = append(refs, d.ID+"("+v.NameCN+"): "+v.Prompt)
+		// 词条方向化(2026-11-30 试点): 有素材库给 LLM 挑选组合, 无库用方向词
+		ref := v.Prompt
+		if v.Menu != "" {
+			ref = v.Menu
+		}
+		refs = append(refs, d.ID+"("+v.NameCN+"): "+ref)
 	}
 
 	// 最近壁纸记录: 优先服务端 prompt_records(combo+画面描述摘要), 供 LLM 做画面级去重
@@ -266,7 +286,7 @@ func (a *API) userPrompt(userID string, req nextReq, combo map[string]string) st
 			if rec.Combo != "" {
 				_ = json.Unmarshal([]byte(rec.Combo), &c)
 			}
-			entry := comboDesc(c)
+			entry := comboDesc(c, dict)
 			if pos := strings.TrimSpace(rec.Positive); pos != "" {
 				entry += " / 画面: " + snippet(pos, 160)
 			}
@@ -278,13 +298,13 @@ func (a *API) userPrompt(userID string, req nextReq, combo map[string]string) st
 			if len(recent) >= 10 {
 				break
 			}
-			recent = append(recent, comboDesc(r.Combo))
+			recent = append(recent, comboDesc(r.Combo, dict))
 		}
 	}
 
 	var sigs []string
 	for _, s := range req.PendingSignals {
-		sigs = append(sigs, signalDesc(s.Type, s.Extra))
+		sigs = append(sigs, signalDesc(s.Type, s.Extra, dict))
 	}
 	if len(sigs) == 0 {
 		if evs, err := a.st.RecentSignals(userID, time.Now().AddDate(0, 0, -7), 20); err == nil {
@@ -298,7 +318,7 @@ func (a *API) userPrompt(userID string, req nextReq, combo map[string]string) st
 	}
 
 	body := map[string]any{
-		"组合":        comboDesc(combo),
+		"组合":        comboDesc(combo, dict),
 		"组合参考片段":    refs,
 		"最近壁纸记录":    recent,
 		"漂移事件(近一周)": sigs,
@@ -313,14 +333,18 @@ func (a *API) userPrompt(userID string, req nextReq, combo map[string]string) st
 	return string(b)
 }
 
-func comboDesc(combo map[string]string) string {
+// comboDesc 组合转中文描述(如 "摄影写实+猫"); dict=nil 回退内置词典。
+func comboDesc(combo map[string]string, dict []taxonomy.Dimension) string {
 	if len(combo) == 0 {
 		return "(无记录)"
 	}
+	if dict == nil {
+		dict = taxonomy.Dimensions
+	}
 	var parts []string
-	for _, d := range taxonomy.Dimensions {
+	for _, d := range dict {
 		if v, ok := combo[d.ID]; ok && v != "" {
-			parts = append(parts, taxonomy.NameCN(d.ID, v))
+			parts = append(parts, taxonomy.NameCNIn(dict, d.ID, v))
 		}
 	}
 	if len(parts) == 0 {

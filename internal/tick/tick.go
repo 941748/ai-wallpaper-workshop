@@ -292,7 +292,7 @@ func RunOnce(ctx context.Context, env Env) error {
 			remote, err := cc.GetProfile(gpCtx)
 			cancelGP()
 			if err == nil {
-				if np, ok := pullRemoteProfile(env.Dir, cfg, remote); ok {
+				if np, ok := PullRemoteProfile(env.Dir, cfg, remote); ok {
 					profile = np
 					st.Log("tick: 拉取服务端新画像 pv=%d, 本地已同步(旧档备份 profile.json.bak)", cfg.ProfileVer)
 				}

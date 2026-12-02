@@ -8,6 +8,7 @@ package prompt
 
 import (
 	"math/rand"
+	"strings"
 	"time"
 
 	"wallpaper/internal/config"
@@ -46,7 +47,8 @@ type Spec struct {
 type Options struct {
 	ForceShake     bool // 满意度回访"换个风格": 排除最近主风格值
 	History        []HistoryEntry
-	CustomKeywords []string // 用户自定义关键词(覆盖 profile 字段; 按概率融合)
+	CustomKeywords []string          // 用户自定义词条关键词(覆盖 profile 字段; 按概率融合)
+	Dict           []taxonomy.Dimension // 运行时词典(服务端 prompts.json 合成; nil=内置)。词条 Prompt/Menu 覆盖已烤入, 无需再单独 override
 }
 
 // CustomKeywordProb 自定义关键词每轮出现概率(不每张出现, 保持新鲜感)。
@@ -54,8 +56,12 @@ const CustomKeywordProb = 0.33
 
 // Compose 依据画像权重采样组合并拼装提示词。
 func Compose(profile *config.Profile, rng *rand.Rand, opt Options) Spec {
-	s := sampleCombo(profile, rng, opt)
-	pos := assemble(s.Values)
+	dict := opt.Dict
+	if dict == nil {
+		dict = taxonomy.Dimensions
+	}
+	s := sampleCombo(profile, rng, opt, dict)
+	pos := assemble(s.Values, dict)
 	kws := opt.CustomKeywords
 	if len(kws) == 0 {
 		kws = profile.CustomKeywords
@@ -66,7 +72,7 @@ func Compose(profile *config.Profile, rng *rand.Rand, opt Options) Spec {
 	return Spec{
 		Combo:     s.Values,
 		Positive:  pos,
-		Negative:  assembleNegative(profile),
+		Negative:  assembleNegative(profile, dict),
 		Seed:      s.Seed,
 		ShakeTurn: opt.ForceShake,
 	}
@@ -153,7 +159,9 @@ func packPool(profile *config.Profile, d taxonomy.Dimension, p *taxonomy.Pack) [
 		if w < LowCut {
 			continue
 		}
-		if inPack(v.ID) {
+		// 方案B(2026-12-01 负责人拍板): 运行时词典新增的词条(内置查不到)豁免包过滤,
+		// 对所有用户立即生效; 内置词条仍严格一图一包(不跨包混抽)。
+		if inPack(v.ID) || taxonomy.ValueOf(d.ID, v.ID) == nil {
 			base = append(base, v.ID)
 		}
 		if w >= HighPref {
@@ -219,7 +227,7 @@ func pickFromPool(profile *config.Profile, d taxonomy.Dimension, pool []string, 
 
 // sampleCombo 采样组合, 并保证近 30 条不重复。
 // 有风格包时按包整体采样(一图一包), 无包回退逐维独立采样。
-func sampleCombo(profile *config.Profile, rng *rand.Rand, opt Options) sampledCombo {
+func sampleCombo(profile *config.Profile, rng *rand.Rand, opt Options, dict []taxonomy.Dimension) sampledCombo {
 	// "换个风格": 排除最近一条的风格主值
 	exclude := map[string]string{}
 	if opt.ForceShake && len(opt.History) > 0 {
@@ -243,12 +251,12 @@ func sampleCombo(profile *config.Profile, rng *rand.Rand, opt Options) sampledCo
 		values = map[string]string{}
 		if len(packs) > 0 {
 			chosen = packs[rng.Intn(len(packs))]
-			for _, d := range taxonomy.Dimensions {
+			for _, d := range dict {
 				values[d.ID] = pickFromPool(profile, d, packPool(profile, d, chosen), rng, exclude[d.ID])
 			}
 		} else {
 			chosen = nil
-			for _, d := range taxonomy.Dimensions {
+			for _, d := range dict {
 				values[d.ID] = sampleDim(profile, d, rng, exclude[d.ID])
 			}
 		}
@@ -256,7 +264,7 @@ func sampleCombo(profile *config.Profile, rng *rand.Rand, opt Options) sampledCo
 			break
 		}
 		// 重复: 末维顺推一步再试(包模式只在该包同池内顺推, 不破坏一图一包)
-		last := taxonomy.Dimensions[len(taxonomy.Dimensions)-1]
+		last := dict[len(dict)-1]
 		var pool []string
 		if chosen != nil {
 			pool = packPool(profile, last, chosen)
@@ -326,17 +334,19 @@ func sampleDim(profile *config.Profile, d taxonomy.Dimension, rng *rand.Rand, ex
 	return pool[len(pool)-1].id
 }
 
-// assemble 按维度顺序拼装正向提示词。
-func assemble(values map[string]string) string {
+// assemble 按维度顺序拼装正向提示词(从运行时词典取值, Prompt 覆盖已烤入词典)。
+func assemble(values map[string]string, dict []taxonomy.Dimension) string {
 	s := ""
-	for i, d := range taxonomy.Dimensions {
-		v := taxonomy.ValueOf(d.ID, values[d.ID])
+	first := true
+	for _, d := range dict {
+		v := taxonomy.ValueOfIn(dict, d.ID, values[d.ID])
 		if v == nil {
 			continue
 		}
-		if i > 0 {
+		if !first {
 			s += ", "
 		}
+		first = false
 		s += v.Prompt
 	}
 	s += ", " + taxonomy.QualitySuffix
@@ -344,17 +354,44 @@ func assemble(values map[string]string) string {
 }
 
 // assembleNegative 通用负面 + 用户不喜欢片段(去重拼接)。
-func assembleNegative(profile *config.Profile) string {
+// disliked 支持两种形态(2026-12-02 负责人拍板"看板直接调词条"):
+//   - "dim/val" 键(安卓点选/看板编辑写入): 实时解析为该词条自身的描述片段(与问卷避让语义一致);
+//     词条已被删(词典查不到)则跳过 —— 死键不再拼进负面词;
+//   - 纯文本片段(问卷存量): 原样拼入。
+func assembleNegative(profile *config.Profile, dict []taxonomy.Dimension) string {
 	s := taxonomy.BaseNegative
 	seen := map[string]bool{}
-	for _, f := range profile.Disliked {
+	add := func(f string) {
+		f = strings.TrimSpace(f)
 		if f == "" || seen[f] {
-			continue
+			return
 		}
 		seen[f] = true
 		s += ", " + f
 	}
+	for _, e := range profile.Disliked {
+		if dim, val, ok := strings.Cut(e, "/"); ok && dimKnown(dict, dim) {
+			if v := taxonomy.ValueOfIn(dict, dim, val); v != nil {
+				add(v.Prompt) // 键 → 词条描述; 已删词条静默跳过
+			}
+			continue
+		}
+		add(e) // 存量文本片段原样
+	}
 	return s
+}
+
+// dimKnown 维度 ID 是否存在(dict=nil 回退内置)。
+func dimKnown(dict []taxonomy.Dimension, dim string) bool {
+	if dict == nil {
+		dict = taxonomy.Dimensions
+	}
+	for i := range dict {
+		if dict[i].ID == dim {
+			return true
+		}
+	}
+	return false
 }
 
 func comboKey(values map[string]string) string {
