@@ -233,7 +233,7 @@ fun SettingsScreen(session: Session) {
 
         Text("关于", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
         Text(
-            "AI 壁纸工坊 · 为你的桌面与锁屏每天送上新鲜感\n开源免费 · 零本地资源占用\ncybermesh.space",
+            "AI 壁纸工坊 · 为你的桌面与锁屏每天送上新鲜感\n开源免费 · 零本地资源占用\nwa11paper.com",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

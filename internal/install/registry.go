@@ -19,7 +19,7 @@ func WriteUninstallKey(exePath, installLocation, version string) error {
 	values := map[string]string{
 		"DisplayName":     DisplayName,
 		"DisplayVersion":  version,
-		"Publisher":       "cybermesh.space",
+		"Publisher":       "wa11paper.com",
 		"DisplayIcon":     exePath,
 		"InstallLocation": installLocation,
 		"UninstallString": fmt.Sprintf(`"%s" --uninstall`, exePath),

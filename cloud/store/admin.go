@@ -254,10 +254,12 @@ type UserPrefRow struct {
 }
 
 // AdminUserPrefRows 全部用户 LEFT JOIN 画像快照 + 出图数/最近出图(最近出图倒序, 无出图按注册倒序)。
+// 出图数口径 = archive 表(服务端归档, 两端一致; 负责人 2026-12-02: 安卓无上报导致
+// prompt_records 口径下安卓用户恒为0, 预览有图而计数为零)——与详情"出图预览"同源。
 func (s *Store) AdminUserPrefRows() ([]UserPrefRow, error) {
 	rows, err := s.db.Query(`SELECT u.user_id, u.created_at, u.disabled,
-  COALESCE((SELECT COUNT(*) FROM prompt_records p WHERE p.user_id = u.user_id), 0),
-  COALESCE((SELECT MAX(at) FROM prompt_records p WHERE p.user_id = u.user_id), '') AS last_at,
+  COALESCE((SELECT COUNT(*) FROM archive p WHERE p.user_id = u.user_id), 0),
+  COALESCE((SELECT MAX(p.created_at) FROM archive p WHERE p.user_id = u.user_id), '') AS last_at,
   COALESCE(pr.profile, ''), COALESCE(pr.packs, ''), COALESCE(pr.disliked, ''), u.client_ver,
   COALESCE((SELECT COUNT(*) FROM devices d WHERE d.user_id = u.user_id), 0) AS dev_n
 FROM users u LEFT JOIN user_profiles pr ON pr.user_id = u.user_id

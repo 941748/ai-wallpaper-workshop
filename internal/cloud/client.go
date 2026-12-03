@@ -617,9 +617,10 @@ func (c *Client) HistoryImageThumb(ctx context.Context, jobID string) ([]byte, e
 
 // allowedDownloadPrefixes 更新包下载的允许来源前缀(自有云端 + 官方软件源镜像)。
 // Gitee/GitHub 直链需放行; 重定向后的真实域名不检查(以初始链接为准)。
-// cybermesh 前缀: manifest.url 计数中转指向官方域名(2026-11-29 数据链路切杭州后仍经网关可达)。
+// wa11paper 前缀: 官方域名计数中转(2026-12-03 起 manifest.url 直指 Gitee, 此前的
+// cybermesh 前缀已按负责人要求移除——新版客户端零 cybermesh 关系)。
 var allowedDownloadPrefixes = []string{
-	"https://www.cybermesh.space/",
+	"https://wa11paper.com/",
 	"https://gitee.com/",
 	"https://github.com/",
 	"https://raw.githubusercontent.com/",

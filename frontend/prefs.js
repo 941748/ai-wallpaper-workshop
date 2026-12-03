@@ -165,15 +165,16 @@ window.initPrefs = function () {
   let survey = null;
   let base = { answers: {}, selectedPacks: [] };
   let keywords = [];
-  // 重置=暂存语义(与安卓一致): 只清表单, 点「保存偏好」才落盘; 不保存离开则原偏好保留
+  // 重置=暂存语义(与安卓一致): 只清表单, 重新点选后防抖自动落盘; 直接离开则原偏好保留
   let resetPending = false;
   let surveyData = null; // 最近一次 GetSurvey(暂存清空时保留 dims/packs 渲染数据)
+  let saveTimer = null; // 防抖定时器(改动 700ms 后自动保存; 负责人 2026-12-03: 去掉保存按钮)
 
   survey = mountSurvey({
     packsRoot: $("pf-packs"), tabsRoot: $("pf-dimtabs"),
     chipsRoot: $("pf-chips"), likesEl: $("pf-likes"),
     dislikesEl: $("pf-dislikes"), summaryEl: $("pf-summary"),
-    onChanged: () => {},
+    onChanged: scheduleAutoSave,
   });
 
   // 启动同步完成(Go 侧 syncProfileOnStart) → 偏好页开着时即时刷新;
@@ -233,12 +234,18 @@ window.initPrefs = function () {
     }
   };
 
-  $("pf-save").onclick = async () => {
+  // 防抖自动保存: 改动 700ms 后落盘(负责人 2026-12-03: 去掉「保存偏好」按钮改即时保存)。
+  // 全空不落盘(与 Go 侧校验同规则, 防清空乱出图): 保留上次有效偏好, 有效选择后再存。
+  function scheduleAutoSave() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(autoSave, 700);
+  }
+
+  async function autoSave() {
     const { likes } = survey.counts();
     const dump = survey.dump();
     if (dump.selectedPacks.length === 0 && likes === 0) {
-      await modal({ title: "无法保存",
-        body: "请至少选择 1 个风格包或勾选 1 项\"喜欢\", 再保存偏好。" });
+      setStatus($("pf-status"), "至少保留 1 个风格包或 1 项喜欢 — 未保存, 当前已有偏好保留", "hint");
       return;
     }
     try {
@@ -249,16 +256,16 @@ window.initPrefs = function () {
       });
       base = dump;
       resetPending = false;
-      setStatus($("pf-status"), "偏好已保存。出图将按你选的风格包轮换, 并严格遵从你勾选的画风与题材。", "ok");
+      setStatus($("pf-status"), "已自动保存 ✓ 出图将按你选的风格包轮换, 并严格遵从你勾选的画风与题材。", "ok");
     } catch (e) {
       setStatus($("pf-status"), "" + e, "err");
     }
-  };
+  }
 
   $("pf-reset").onclick = async () => {
     const ok = await confirmBox("重置所有偏好",
       "将清空风格包与五维偏好(喜欢/不喜欢全部回到未选), 自定义关键词保留。\n" +
-      "重置只清空本页表单 — 重新选择后点\"保存偏好\"才生效; 不保存直接离开, 当前偏好保留。\n\n确定重置吗?");
+      "重置只清空本页表单 — 重新选择后自动保存生效; 不保存直接离开, 当前偏好保留。\n\n确定重置吗?");
     if (!ok) return;
     if (!surveyData) {
       try {
@@ -269,15 +276,18 @@ window.initPrefs = function () {
       }
     }
     resetPending = true;
+    clearTimeout(saveTimer); // 暂存清空: 不触发保存(全空也不允许落盘)
     // 暂存: 只清表单(保留 dims/packs 渲染数据), 不调后端
     survey.load(Object.assign({}, surveyData, { answers: {}, selectedPacks: [] }));
-    setStatus($("pf-status"), "已清空表单(未保存) — 重新选择后点\"保存偏好\"才生效; 不保存离开则原偏好保留", "hint");
+    setStatus($("pf-status"), "已清空表单(未保存) — 重新选择后自动保存生效; 不保存离开则原偏好保留", "hint");
   };
 
   $("pf-opendir").onclick = () => B.OpenFolder("");
 
   window.loadPrefs = async () => {
     try {
+      clearTimeout(saveTimer); // 拉取服务端态: 挂起的自动保存作废, 防旧表单覆盖新档
+      resetPending = false;
       const data = await B.GetSurvey();
       surveyData = data;
       survey.load(data);

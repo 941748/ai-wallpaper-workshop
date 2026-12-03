@@ -16,23 +16,25 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import space.cybermesh.wallpaper.net.Api
 import space.cybermesh.wallpaper.net.ProfileResp
@@ -43,10 +45,12 @@ import space.cybermesh.wallpaper.net.friendlyError
 enum class Tri { NONE, LIKE, DISLIKE }
 
 /**
- * 偏好编辑器: 状态提升到导航层(切 tab 不丢), 显式点「同步到电脑」才写服务端。
+ * 偏好编辑器: 状态提升到导航层(切 tab 不丢), 离开偏好页自动同步服务端
+ * (负责人 2026-12-03: 去掉「同步到电脑」按钮, 改无感同步; 全空不推防清空乱出图)。
  * 三态语义与 PC 一致: 喜欢0.9 / 点踩0.05 / 未选=移除键。
  */
 class PrefEditor {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     var loaded by mutableStateOf<ProfileResp?>(null)
     var loadToken by mutableStateOf("")
     var profile by mutableStateOf<Map<String, Float>>(emptyMap())
@@ -107,15 +111,44 @@ class PrefEditor {
     val hasLike: Boolean get() = profile.values.any { it >= 0.89f }
 
     /** 重置: 风格包与五维偏好全回未选(与 PC resetAllPreferences 同语义), 自定义关键词保留。
-     *  dirty 置真——重新点选后经「同步到电脑」生效(服务端同规则拒绝全空推送, 防清空乱出图)。 */
+     *  dirty 置真——重新点选后离开页面自动同步(全空不推, 服务端同规则拒绝全空推送)。 */
     fun reset() {
         dirty = true
         packsTouched = true // 显式清空包: 重新点选后按当前选择同步
         err = null
-        msg = "已重置为未选，重新点选后点「同步到电脑」双端生效"
+        msg = "已重置为未选，重新点选后离开本页自动同步双端生效"
         profile = emptyMap()
         disliked = emptySet()
         packSel = emptySet()
+    }
+
+    /** 离开偏好页时推送未保存修改(负责人 2026-12-03: 去掉「同步到电脑」改无感同步)。
+     *  全空不推(与服务端同规则, 防清空乱出图); 失败保留 dirty, 下次离开重试。 */
+    fun autoSync() {
+        val token = loadToken
+        if (!dirty || syncing || token.isEmpty()) return
+        if (packSel.isEmpty() && !hasLike) {
+            msg = "未同步: 至少保留一个风格包或一个喜欢的标签"
+            return
+        }
+        syncing = true
+        err = null
+        scope.launch {
+            try {
+                val req = ProfileSaveReq(
+                    profile = profile,
+                    disliked = disliked.toList(),
+                    custom = custom,
+                    packs = if (packsTouched) packSel.toList() else null,
+                )
+                Api.saveProfile(token, req)
+                load(token, Api.profile(token))
+                msg = "已自动同步 ✓ 双端生效"
+            } catch (e: Exception) {
+                err = friendlyError(e)
+            }
+            syncing = false
+        }
     }
 }
 
@@ -124,7 +157,6 @@ class PrefEditor {
 @Composable
 fun PrefsScreen(session: Session, editor: PrefEditor) {
     val sess by session.state.collectAsState()
-    val scope = rememberCoroutineScope()
     var confirmReset by remember { mutableStateOf(false) }
 
     LaunchedEffect(sess.token) {
@@ -136,6 +168,11 @@ fun PrefsScreen(session: Session, editor: PrefEditor) {
                 editor.err = friendlyError(e)
             }
         }
+    }
+
+    // 离开偏好页(切 tab/退出) 自动同步未保存修改(负责人 2026-12-03: 去掉同步按钮改无感)
+    DisposableEffect(Unit) {
+        onDispose { editor.autoSync() }
     }
 
     val loaded = editor.loaded
@@ -153,34 +190,6 @@ fun PrefsScreen(session: Session, editor: PrefEditor) {
                 enabled = !editor.syncing,
                 onClick = { confirmReset = true },
             ) { Text("重置偏好", color = MaterialTheme.colorScheme.error) }
-            Button(
-                enabled = !editor.syncing && editor.dirty,
-                onClick = {
-                    scope.launch {
-                        editor.syncing = true
-                        editor.err = null
-                        try {
-                            if (editor.packSel.isEmpty() && !editor.hasLike) {
-                                editor.err = "至少保留一个风格包或一个喜欢的标签"
-                            } else {
-                                val req = ProfileSaveReq(
-                                    profile = editor.profile,
-                                    disliked = editor.disliked.toList(),
-                                    custom = editor.custom,
-                                    packs = if (editor.packsTouched) editor.packSel.toList() else null,
-                                )
-                                Api.saveProfile(sess.token, req)
-                                val fresh = Api.profile(sess.token)
-                                editor.load(sess.token, fresh)
-                                editor.msg = "已同步 ✓ 双端生效"
-                            }
-                        } catch (e: Exception) {
-                            editor.err = friendlyError(e)
-                        }
-                        editor.syncing = false
-                    }
-                },
-            ) { Text(if (editor.syncing) "同步中…" else "同步到电脑") }
         }
 
         if (confirmReset) {
@@ -190,7 +199,7 @@ fun PrefsScreen(session: Session, editor: PrefEditor) {
                 text = {
                     Text(
                         "将清空风格包与五维偏好，喜欢/点踩全部回到未选，自定义关键词保留。\n" +
-                            "重新点选后点「同步到电脑」即可双端生效。\n\n确定重置吗？"
+                            "重新点选后离开本页将自动同步双端生效。\n\n确定重置吗？"
                     )
                 },
                 confirmButton = {
@@ -217,7 +226,7 @@ fun PrefsScreen(session: Session, editor: PrefEditor) {
                 style = MaterialTheme.typography.bodySmall,
             )
             editor.dirty -> Text(
-                "有未同步的修改 · 点右上角同步后电脑端立即生效",
+                "有未同步的修改 · 离开本页时自动同步",
                 color = MaterialTheme.colorScheme.primary,
                 style = MaterialTheme.typography.bodySmall,
             )

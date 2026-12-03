@@ -65,39 +65,15 @@ func (a *API) handleDownload(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, fp)
 }
 
-// handleGoDL 客户端下载: 记 dl 事件后由本机直出安装包(负责人 2026-12-02: PC/安卓包改杭州机器
-// 直供, 不再302跳 Gitee——手机端跳转会报风险; Gitee 降为官网页面备用下载入口)。
-// 文件按 releases/manifest.json 的 file 字段定位; 文件缺失时回退 302 Gitee 直链(下载不中断)。
-// 计数语义不变(发起下载即记一次), 客户端自更新路径 /go/dl 不变, 全版本兼容。
+// handleGoDL 客户端下载计数中转: 记 dl 事件后 302 到当前版本的 Gitee Release 直链。
+// 负责人 2026-12-03: 杭州实测下载慢(~440KB/s), 下载源改回 Gitee(官网按钮走本端点;
+// manifest.url 另直指 Gitee 直链, 不经本端点)。语义=发起下载即计一次, 字节由 Gitee 承载。
 func (a *API) handleGoDL(w http.ResponseWriter, r *http.Request) {
 	if err := a.st.RecordSiteEvent("dl", siteVisitorHash(r), siteVisitorIP(r)); err != nil {
 		a.logf("下载计数失败: %v", err)
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	if fp, name, ok := a.releaseFile("manifest.json"); ok {
-		w.Header().Set("Content-Type", "application/octet-stream")
-		w.Header().Set("Content-Disposition", "attachment; filename=\""+name+"\"")
-		http.ServeFile(w, r, fp)
-		return
-	}
 	http.Redirect(w, r, giteeReleaseURL(a.version), http.StatusFound)
-}
-
-// releaseFile 按 releases/{manifestName} 的 file 字段定位安装包(直出下载源)。
-func (a *API) releaseFile(manifestName string) (fp, name string, ok bool) {
-	raw, err := os.ReadFile(filepath.Join(a.dataDir, "releases", manifestName))
-	if err != nil {
-		return "", "", false
-	}
-	var m releaseManifest
-	if json.Unmarshal(raw, &m) != nil || m.File == "" {
-		return "", "", false
-	}
-	fp = filepath.Join(a.dataDir, "releases", m.File)
-	if fi, err := os.Stat(fp); err != nil || fi.IsDir() {
-		return "", "", false
-	}
-	return fp, m.File, true
 }
 
 // giteeReleaseURL 当前版本安装包的 Gitee Release 直链。
@@ -129,9 +105,9 @@ func siteVisitorHash(r *http.Request) string {
 	return hex.EncodeToString(sum[:6])
 }
 
-// handleGoAPK 安卓 APK 下载: 记 apk_dl 事件后本机直出(负责人 2026-12-02: 同 handleGoDL,
-// 手机端直下不跳转防风险报错); 文件按 manifest-android.json 的 file 字段定位,
-// 缺失时回退 302 Gitee 资产(下载不中断)。
+// handleGoAPK 安卓 APK 下载计数中转: 记 apk_dl 事件后 302 到 Gitee Release 资产。
+// 版本取 releases/manifest-android.json(缺失/坏档 404); 负责人 2026-12-03 同 handleGoDL
+// 改回 Gitee 承载字节。资产命名约定: tag=android-v{ver}, 文件=AIWallpaper-Android-{ver}.apk。
 func (a *API) handleGoAPK(w http.ResponseWriter, r *http.Request) {
 	raw, err := os.ReadFile(filepath.Join(a.dataDir, "releases", "manifest-android.json"))
 	if err != nil {
@@ -147,12 +123,6 @@ func (a *API) handleGoAPK(w http.ResponseWriter, r *http.Request) {
 		a.logf("APK 下载计数失败: %v", err)
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	if fp, name, ok := a.releaseFile("manifest-android.json"); ok {
-		w.Header().Set("Content-Type", "application/octet-stream")
-		w.Header().Set("Content-Disposition", "attachment; filename=\""+name+"\"")
-		http.ServeFile(w, r, fp)
-		return
-	}
 	http.Redirect(w, r, giteeAPKURL(m.Version), http.StatusFound)
 }
 

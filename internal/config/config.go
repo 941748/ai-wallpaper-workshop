@@ -17,8 +17,9 @@ import (
 const (
 	// DefaultCloudURL 默认云端服务地址(官方云端, 界面不展示);
 	// 自部署/更换服务商时修改此常量或用户 config.json 的 cloud_url 即可。
-	// 2026-11-29 数据链路调整: 切杭州直连(测试期 http, 备案后换正式域名+https)。
-	DefaultCloudURL     = "http://223.4.146.76"
+	// 2026-12-03 切正式域名 https(备案已批, 负责人拍板); 此前的杭州 IP 与更早的
+	// cybermesh 域名已列入 legacyCloudURLs, Load 时自动迁移到本地址。
+	DefaultCloudURL     = "https://wa11paper.com"
 	DefaultIntervalHour = 1
 	DefaultAskDays      = 3 // 满意度回访默认周期(天)
 	TaskName            = "AIWallpaper"
@@ -26,7 +27,8 @@ const (
 )
 
 // legacyCloudURLs 历史官方默认地址(数据链路迁移用): Load 命中即跟随 DefaultCloudURL。
-var legacyCloudURLs = []string{"https://www.cybermesh.space"}
+// 两代迁移: cybermesh 域名(网关) → 杭州 IP(测试期) → 正式域名; 自定义 cloud_url 不动。
+var legacyCloudURLs = []string{"https://www.cybermesh.space", "http://223.4.146.76"}
 
 // AskLadder 回访记忆曲线阶梯(天)。
 // 设计目的: "尽量少打扰"但不让用户遗忘产品存在感——唤醒节律前密后疏, 90 天封顶(每季度一次的底线节律)。

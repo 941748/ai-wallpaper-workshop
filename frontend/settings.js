@@ -70,6 +70,7 @@ window.initSettings = function () {
   $("st-auto").onchange = (e) => {
     $("st-pause").disabled = e.target.checked;
     updatePauseHint(e.target.checked);
+    scheduleAutoSave();
   };
 
   function updatePauseHint(autoOn) {
@@ -136,20 +137,23 @@ window.initSettings = function () {
     };
   }
 
-  // ---------- 保存 ----------
-  $("st-save").onclick = async () => {
-    const btn = $("st-save");
-    btn.disabled = true;
-    setStatus($("st-status"), "保存中…", "hint");
-    try {
-      await B.SaveService(collect());
-      setStatus($("st-status"), "设置已保存。", "ok");
-      await window.loadSettings();
-    } catch (e) {
-      setStatus($("st-status"), "" + e, "err");
-    }
-    btn.disabled = false;
-  };
+  // ---------- 自动保存(防抖; 负责人 2026-12-03: 去掉「保存设置」按钮) ----------
+  let saveTimer = null;
+  function scheduleAutoSave() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(async () => {
+      try {
+        await B.SaveService(collect());
+        setStatus($("st-status"), "设置已自动保存 ✓", "ok");
+      } catch (e) {
+        setStatus($("st-status"), "" + e, "err");
+      }
+    }, 600);
+  }
+  // 服务/回访控件改动即触发(加载程序赋值不触发 onchange, 不会误存)
+  ["st-interval", "st-pause", "st-ask", "st-askdays"].forEach((id) => {
+    $(id).onchange = scheduleAutoSave;
+  });
 
   // ---------- 测试连接 ----------
   $("st-test").onclick = async () => {

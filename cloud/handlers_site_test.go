@@ -1,7 +1,6 @@
 package main
 
 import (
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -23,71 +22,43 @@ func doNoRedirect(t *testing.T, ts *testServer, path string) *http.Response {
 	return resp
 }
 
-// TestGoDownloadDirect 下载直出(负责人 2026-12-02: PC/安卓包杭州机器直供, 不再302跳 Gitee
-// ——手机端跳转会报风险; Gitee 降为页面备用): releases/ 文件齐全 → 200 直出带附件头;
-// 文件缺失 → 回退 302 Gitee 直链(下载不中断)。
-func TestGoDownloadDirect(t *testing.T) {
+// TestGoDownload302 下载计数中转 302 跳 Gitee(负责人 2026-12-03: 杭州实测下载慢,
+// 下载源改回 Gitee, 字节由 Gitee 承载): /go/dl 恒 302 当前版直链;
+// /go/apk 版本取 manifest-android.json(缺失 404), 有则 302 资产直链。
+func TestGoDownload302(t *testing.T) {
 	ts := newTestServer(t, "", false)
 	rel := filepath.Join(ts.data, "releases")
 	if err := os.MkdirAll(rel, 0o755); err != nil {
 		t.Fatal(err)
 	}
 
-	// 1) manifest 缺失 → /go/dl 回退 302 Gitee
+	// 1) /go/dl 不依赖 manifest → 恒 302 Gitee 当前版直链(计数在跳转前落库)
 	resp := doNoRedirect(t, ts, "/go/dl")
 	if resp.StatusCode != http.StatusFound {
-		t.Fatalf("无manifest应302回退: %d", resp.StatusCode)
+		t.Fatalf("/go/dl 应302: %d", resp.StatusCode)
 	}
-	if loc := resp.Header.Get("Location"); !strings.Contains(loc, "gitee.com") {
-		t.Fatalf("应回退Gitee直链: %s", loc)
-	}
-
-	// 2) manifest+文件齐全 → 200 直出, 附件头带文件名
-	if err := os.WriteFile(filepath.Join(rel, "manifest.json"),
-		[]byte(`{"version":"1.2.15","file":"AIWallpaper-1.2.15.exe"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(rel, "AIWallpaper-1.2.15.exe"),
-		[]byte("EXE-BYTES"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	resp = doNoRedirect(t, ts, "/go/dl")
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("直出应200: %d", resp.StatusCode)
-	}
-	body, _ := io.ReadAll(resp.Body)
-	if string(body) != "EXE-BYTES" {
-		t.Fatalf("直出内容不符: %q", body)
-	}
-	if cd := resp.Header.Get("Content-Disposition"); !strings.Contains(cd, "AIWallpaper-1.2.15.exe") {
-		t.Fatalf("附件头应带文件名: %s", cd)
-	}
-	if ct := resp.Header.Get("Content-Type"); !strings.Contains(ct, "octet-stream") {
-		t.Fatalf("Content-Type 应 octet-stream: %s", ct)
+	if loc := resp.Header.Get("Location"); !strings.Contains(loc, "gitee.com") ||
+		!strings.Contains(loc, "AIWallpaper.exe") {
+		t.Fatalf("/go/dl 应302到Gitee直链: %s", loc)
 	}
 
-	// 3) /go/apk: 无 manifest-android → 404; 有 → 200 直出
+	// 2) /go/apk: 无 manifest-android → 404
 	resp = doNoRedirect(t, ts, "/go/apk")
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("无APK manifest应404: %d", resp.StatusCode)
 	}
+
+	// 3) /go/apk: manifest 齐 → 302 Gitee 资产直链(tag=android-v{ver})
 	if err := os.WriteFile(filepath.Join(rel, "manifest-android.json"),
 		[]byte(`{"version":"1.1.18","file":"AIWallpaper-Android-1.1.18.apk"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(rel, "AIWallpaper-Android-1.1.18.apk"),
-		[]byte("APK-BYTES"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	resp = doNoRedirect(t, ts, "/go/apk")
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("APK直出应200: %d", resp.StatusCode)
+	if resp.StatusCode != http.StatusFound {
+		t.Fatalf("/go/apk 应302: %d", resp.StatusCode)
 	}
-	body, _ = io.ReadAll(resp.Body)
-	if string(body) != "APK-BYTES" {
-		t.Fatalf("APK直出内容不符: %q", body)
-	}
-	if cd := resp.Header.Get("Content-Disposition"); !strings.Contains(cd, "AIWallpaper-Android-1.1.18.apk") {
-		t.Fatalf("APK附件头应带文件名: %s", cd)
+	if loc := resp.Header.Get("Location"); !strings.Contains(loc, "android-v1.1.18") ||
+		!strings.Contains(loc, "AIWallpaper-Android-1.1.18.apk") {
+		t.Fatalf("/go/apk 应302到Gitee资产直链: %s", loc)
 	}
 }
