@@ -16,13 +16,13 @@ ComfyUI (Z-Image Turbo) renders the image → it is fitted to your screen's phys
 
 No sign-up, no login, no tray icon, no resident process — close the window and there is no process left in the system.
 
-**Current version: v1.2.15** · Website [cybermesh.space](https://www.cybermesh.space) · Client is a ~14 MB single file.
+**Current version: v1.2.16** · Website [wa11paper.com](https://wa11paper.com) · Client is a ~14 MB single file.
 
 ## Download
 
 | Channel | URL | Notes |
 | --- | --- | --- |
-| Website | https://www.cybermesh.space | Click "Download the Windows client" |
+| Website | https://wa11paper.com | Click "Download the Windows client" |
 | Gitee Release (recommended in China) | https://gitee.com/QQ941748/ai-wallpaper-workshop/releases | Download the latest `AIWallpaper.exe` |
 | GitHub Release (mirror) | https://github.com/941748/ai-wallpaper-workshop/releases | Same file, faster overseas |
 
@@ -316,12 +316,12 @@ see all users (today's LLM/render usage, disabled state), recent render records,
 
    ```json
    {
-     "version": "1.2.15",
-     "file": "AIWallpaper-1.2.15.exe",
+     "version": "1.2.16",
+     "file": "AIWallpaper-1.2.16.exe",
      "sha256": "<64-hex>",
      "size": 14081024,
      "notes": "simpler pairing, identity cleanup",
-     "url": "https://www.cybermesh.space/go/dl"
+     "url": "https://gitee.com/QQ941748/ai-wallpaper-workshop/releases/download/v1.2.16/AIWallpaper.exe"
    }
    ```
 
@@ -333,8 +333,10 @@ see all users (today's LLM/render usage, disabled state), recent render records,
    `/api/v1/client/latest`; if there is a new version it silently downloads → verifies sha256 + size → a helper process
    (`--apply-update`) atomically swaps it in after the tick exits, taking effect on the next tick.
    Any failed step keeps the old version, logs, and retries next round; self-update runs after the wallpaper swap and never interrupts the main line.
-4. Two more manifests follow the same pattern: `releases/manifest-android.json` (Android APK, served via `/api/v1/android/latest` and `/go/apk`)
-   and `releases/manifest-agent.json` (the render agent, served via `/api/v1/agent/latest` and `/go/agent` - the agent updates itself from it).
+4. Two more manifests follow the same pattern: `releases/manifest-android.json` (Android APK — metadata served via `/api/v1/android/latest`,
+   `url` points to the Gitee asset direct link; `/go/apk` is only the website-button counting redirect) and
+   `releases/manifest-agent.json` (the render agent — metadata served via `/api/v1/agent/latest`, `url` points to the Gitee direct link;
+   the agent updates itself from it).
 
 ## Data & privacy
 
