@@ -16,13 +16,13 @@ ComfyUI(Z-Image Turbo)出图 → 按屏幕物理分辨率适配 → 自动更换
 
 零注册、零登录、无托盘、无常驻进程——关掉窗口,系统里就没有它的进程。
 
-**当前版本: v1.2.15** · 官网 [cybermesh.space](https://www.cybermesh.space) · 客户端约 14 MB 单文件。
+**当前版本: v1.2.16** · 官网 [wa11paper.com](https://wa11paper.com) · 客户端约 14 MB 单文件。
 
 ## 下载
 
 | 渠道 | 地址 | 说明 |
 | --- | --- | --- |
-| 官网 | https://www.cybermesh.space | 点「下载 Windows 版客户端」即可 |
+| 官网 | https://wa11paper.com | 点「下载 Windows 版客户端」即可 |
 | Gitee Release(国内推荐) | https://gitee.com/QQ941748/ai-wallpaper-workshop/releases | 下载最新版本的 `AIWallpaper.exe` |
 | GitHub Release(备用) | https://github.com/941748/ai-wallpaper-workshop/releases | 同上, 海外访问更快 |
 
@@ -94,7 +94,8 @@ ComfyUI(Z-Image Turbo)出图 → 按屏幕物理分辨率适配 → 自动更换
 ```
 
 - **数据只有一处**: 无论从哪个入口进来, 都落在同一台云服务的 SQLite(用户/设备/偏好/任务)与 OSS(图片)。
-- 客户端自 v1.2.13 起直连云端地址; 官网与下载走域名入口(网关转发), 两个入口汇入同一后端。
+- 客户端自 v1.2.13 起直连云端地址; 官网页面走域名入口, 安装包字节由 Gitee 承载
+  (官网按钮 `/go/dl`、`/go/apk` 计数后 302 跳 Gitee, 客户端自更新按 manifest `url` 直下 Gitee), 各入口汇入同一后端。
 - **正式域名 wa11paper.com 已完成 ICP 备案**(陕ICP备2026036249号-1, 官网页脚可查), 域名入口切换就绪后
   新老入口合并为一。
 - 图片字节永远不经过云服务: 云服务只签发跳转 URL, 上传下载都由出图机与客户端直连 OSS。
@@ -326,12 +327,12 @@ server {
 
    ```json
    {
-     "version": "1.2.15",
-     "file": "AIWallpaper-1.2.15.exe",
+     "version": "1.2.16",
+     "file": "AIWallpaper-1.2.16.exe",
      "sha256": "<64 位 hex>",
      "size": 14081024,
      "notes": "设备厂商型号显示·华为壁纸修复",
-     "url": "https://www.cybermesh.space/go/dl"
+     "url": "https://gitee.com/QQ941748/ai-wallpaper-workshop/releases/download/v1.2.16/AIWallpaper.exe"
    }
    ```
 
@@ -343,8 +344,10 @@ server {
    `/api/v1/client/latest`, 有新版本即静默下载 → sha256 + 大小校验 → 助手进程
    (`--apply-update`)在 tick 退出后原子换装, 下次 tick 生效。
    任一步失败保留旧版、记日志、下轮重试; 自更新位于换壁纸之后, 绝不中断主线。
-4. 同一模式还有两份清单: `releases/manifest-android.json`(安卓 APK, 经 `/api/v1/android/latest` 与 `/go/apk` 分发)、
-   `releases/manifest-agent.json`(出图机代理 aw-agent, 经 `/api/v1/agent/latest` 与 `/go/agent` 分发, 代理据此自动更新自己)。
+4. 同一模式还有两份清单: `releases/manifest-android.json`(安卓 APK, 元数据经 `/api/v1/android/latest` 下发,
+   `url` 指 Gitee 资产直链; `/go/apk` 仅作官网按钮的计数中转 302)、
+   `releases/manifest-agent.json`(出图机代理 aw-agent, 元数据经 `/api/v1/agent/latest` 下发,
+   `url` 指 Gitee 直链, 代理据此自动更新自己)。
 
 ## 数据与隐私
 
