@@ -953,14 +953,14 @@ func TestAndroidLatestAndGoAPK(t *testing.T) {
 	}
 
 	body := `{"version":"1.0.1","file":"AIWallpaper-Android-1.0.1.apk","sha256":"ab","size":9,` +
-		`"notes":"n","url":"https://www.cybermesh.space/go/apk"}`
+		`"notes":"n","url":"https://gitee.com/QQ941748/ai-wallpaper-workshop/releases/download/android-v1.0.1/AIWallpaper-Android-1.0.1.apk"}`
 	if err := os.WriteFile(ts.data+"/releases/manifest-android.json", []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	_, raw = ts.do(t, "GET", "/api/v1/android/latest?version=1.0.0", "", nil)
 	env.Data = nil // 重置 map: json.Unmarshal 不会清除上一轮残留 key
 	_ = json.Unmarshal(raw, &env)
-	if env.Data["version"] != "1.0.1" || env.Data["url"] != "https://www.cybermesh.space/go/apk" {
+	if env.Data["version"] != "1.0.1" || env.Data["url"] != "https://gitee.com/QQ941748/ai-wallpaper-workshop/releases/download/android-v1.0.1/AIWallpaper-Android-1.0.1.apk" {
 		t.Fatalf("更新下发: %v", env.Data)
 	}
 	_, raw = ts.do(t, "GET", "/api/v1/android/latest?version=1.0.1", "", nil)
@@ -1386,7 +1386,7 @@ func TestAgentLatestAndGoAgent(t *testing.T) {
 
 	// 发布 1.1.0
 	man := `{"version":"1.1.0","file":"aw-agent.exe","sha256":"` + strings.Repeat("ab", 32) +
-		`","size":123,"notes":"测试更新","url":"https://www.cybermesh.space/go/agent"}`
+		`","size":123,"notes":"测试更新","url":"https://gitee.com/QQ941748/ai-wallpaper-workshop/releases/download/agent-v1.1.0/aw-agent.exe"}`
 	if err := os.WriteFile(ts.data+"/releases/manifest-agent.json", []byte(man), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -1396,7 +1396,7 @@ func TestAgentLatestAndGoAgent(t *testing.T) {
 	_ = json.Unmarshal(raw, &env)
 	if env.Data["version"] != "1.1.0" ||
 		env.Data["sha256"] != strings.Repeat("ab", 32) ||
-		env.Data["url"] != "https://www.cybermesh.space/go/agent" ||
+		env.Data["url"] != "https://gitee.com/QQ941748/ai-wallpaper-workshop/releases/download/agent-v1.1.0/aw-agent.exe" ||
 		env.Data["notes"] != "测试更新" {
 		t.Fatalf("latest 字段: %v", env.Data)
 	}

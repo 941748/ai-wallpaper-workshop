@@ -356,7 +356,7 @@ func RunOnce(ctx context.Context, env Env) error {
 	// ①本地池(秒换) → ②云池 ready 直拉 → ③都没有才现场出图; 换风格轮(forceShake)始终现场出图。
 	if changeOK && !forceShake {
 		// 先清掉旧画像版本的池图: CleanVersion 原本在补池阶段(取图之后), 拦不住这条路;
-		// 不清则"保存偏好→立即换一张"会取到旧偏好时代的成品, 看起来像没生效。
+		// 不清则偏好保存后「立即换一张」会取到旧偏好时代的成品, 看起来像没生效。
 		if n := pool.CleanVersion(env.Dir, cfg.ProfileVer); n > 0 {
 			st.Log("tick: 清理旧画像版本池图 %d 张", n)
 		}

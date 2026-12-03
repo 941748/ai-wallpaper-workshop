@@ -38,7 +38,7 @@ type releaseManifest struct {
 	SHA256  string `json:"sha256"`
 	Size    int64  `json:"size"`
 	Notes   string `json:"notes"`
-	URL     string `json:"url"` // 可选: 覆盖下载地址(如 /go/dl 计数中转)
+	URL     string `json:"url"` // 可选: 覆盖下载地址(现指 Gitee 直链; 官网按钮走 /go/dl 计数中转)
 }
 
 func (a *API) handleClientLatest(w http.ResponseWriter, r *http.Request) {
@@ -117,7 +117,7 @@ func parseVer(v string) [3]int {
 
 // handleAndroidLatest GET /api/v1/android/latest 安卓客户端检查更新。
 // 数据源 AW_DATA/releases/manifest-android.json(version/sha256/size/url),
-// url 统一指 /go/apk 计数中转; 未发布过 APK 时返回同版本(无更新)。
+// url 现指 Gitee 资产直链(2026-12-03 起; /go/apk 为官网按钮计数中转); 未发布过 APK 时返回同版本(无更新)。
 func (a *API) handleAndroidLatest(w http.ResponseWriter, r *http.Request) {
 	current := r.URL.Query().Get("version")
 	raw, err := os.ReadFile(filepath.Join(a.dataDir, "releases", "manifest-android.json"))
@@ -142,8 +142,8 @@ func (a *API) handleAndroidLatest(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleAgentLatest GET /api/v1/agent/latest 出图机代理检查更新(S3 版本管理)。
-// 数据源 AW_DATA/releases/manifest-agent.json; url 统一指 /go/agent 计数中转;
-// 未发布过代理版本时返回同版本(无更新)。
+// 数据源 AW_DATA/releases/manifest-agent.json; url 现指 Gitee 资产直链(2026-12-03 起;
+// /go/agent 为官网按钮计数中转); 未发布过代理版本时返回同版本(无更新)。
 func (a *API) handleAgentLatest(w http.ResponseWriter, r *http.Request) {
 	current := r.URL.Query().Get("version")
 	raw, err := os.ReadFile(filepath.Join(a.dataDir, "releases", "manifest-agent.json"))

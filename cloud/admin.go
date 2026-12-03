@@ -447,11 +447,28 @@ async function openUser(uid) {
   let h = '<h3>' + esc(u.id) + (u.disabled ? ' <span class="bad">禁用</span>' : '') + '</h3>';
   h += '<div class="sub">注册 ' + esc(u.created) + ' · 最后活跃 ' + esc(u.active || '—') +
        ' · 客户端 ' + esc(u.ver || '未上报') + ' · 出图 ' + u.prompts + ' 张 · 最近出图 ' + esc(u.last_prompt || '—') + '</div>';
-  h += '<div class="dsec"><h4>画像与偏好 <a class="lnk" style="float:right;cursor:pointer" onclick="pfToggle()">微调偏好</a></h4><div class="chips">' +
-       '<span class="chip">风格包: ' + esc(u.packs) + '</span>' +
-       Object.entries(u.tops || {}).map(([k,v])=>'<span class="chip">'+esc(k)+': '+esc(v)+'</span>').join('') +
-       (u.dislikes && u.dislikes.length ? '<span class="chip dim">点踩: ' + esc(u.dislikes.join('、')) + '</span>' : '') +
-       '</div><div id="pfBox"></div></div>';
+  // 风格包 + 五维词条纯显示(负责人 2026-12-02: 去掉画像与偏好编辑区, 抽屉只读)
+  const ed = d.edit || {};
+  const pDims = ed.dims || [];
+  const pProf = ed.profile || {};
+  const pVK = Object.keys(pProf).sort();
+  const pVN = {};
+  pDims.forEach(dd => (dd.values || []).forEach(v => { pVN[dd.id + '/' + v.id] = v.name; }));
+  let pPack = '<span class="chip">风格包: ' + esc(u.packs) + '</span>';
+  let pDimChips = '';
+  pDims.forEach(dd => {
+    const parts = [];
+    pVK.forEach(k => {
+      if (k.indexOf(dd.id + '/') !== 0) return;
+      const w = pProf[k];
+      const nm = esc(pVN[k] || k.slice(dd.id.length + 1));
+      if (w >= 0.6) parts.push(nm + ' ✓');
+      else if (w <= 0.25) parts.push(nm + ' <span style="color:#f87171">✕</span>');
+    });
+    pDimChips += '<span class="chip dim">' + esc(dd.name) + ': ' + (parts.length ? parts.join(' · ') : '—') + '</span>';
+  });
+  h += '<div class="dsec"><h4>风格包与偏好词条 <a class="lnk" style="float:right;cursor:pointer" onclick="pfToggle()">微调偏好</a></h4><div class="chips">' + pPack + '</div>' +
+       '<div class="chips" style="margin-top:6px">' + pDimChips + '</div><div id="pfBox"></div></div>';
   h += '<div class="dsec"><h4>配额(今日 已用/上限)</h4><div class="chips">' +
        '<span class="chip">出图(PC) ' + d.quota.g_h + '/' + d.quota.gen_hour + ' 时 · ' + d.quota.g_d + '/' + d.quota.gen_day + ' 天</span>' +
        '<span class="chip">LLM(PC) ' + d.quota.l_h + '/' + d.quota.llm_hour + ' 时 · ' + d.quota.l_d + '/' + d.quota.llm_day + ' 天</span>' +
