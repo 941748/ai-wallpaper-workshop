@@ -131,7 +131,7 @@ func TestAdminUserProfilePacks(t *testing.T) {
 	if !denv.Success || len(denv.Data.Edit.Packs) != 1 || denv.Data.Edit.Packs[0] != taxonomy.DefaultPackName {
 		t.Fatalf("初始包应为默认包: %+v", denv.Data.Edit.Packs)
 	}
-	if len(denv.Data.Edit.PackList) != len(taxonomy.PresetPacks) {
+	if len(denv.Data.Edit.PackList) != len(taxonomy.Seed().Packs) {
 		t.Fatalf("pack_list 应全量预设包: %d", len(denv.Data.Edit.PackList))
 	}
 	if len(denv.Data.Edit.PackList[0].Covers) == 0 {
@@ -140,7 +140,7 @@ func TestAdminUserProfilePacks(t *testing.T) {
 
 	// 取一个非默认包做覆盖断言
 	other := ""
-	for _, p := range taxonomy.PresetPacks {
+	for _, p := range taxonomy.Seed().Packs {
 		if p.Name != taxonomy.DefaultPackName {
 			other = p.Name
 			break

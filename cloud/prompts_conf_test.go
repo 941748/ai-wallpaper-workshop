@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -10,6 +11,20 @@ import (
 	"wallpaper/cloud/store"
 	"wallpaper/internal/taxonomy"
 )
+
+// cloneSeedForTest 深拷贝种子(Seed() 返回共享只读结构, 测试改写前必须拷贝)。
+func cloneSeedForTest() promptsConf {
+	seed := taxonomy.Seed()
+	out := promptsConf{SystemPrompt: seed.SystemPrompt,
+		Packs: append([]taxonomy.Pack(nil), seed.Packs...)}
+	for _, d := range seed.Dimensions {
+		out.Dimensions = append(out.Dimensions, taxonomy.FileDim{
+			ID: d.ID, Name: d.Name,
+			Values: append([]taxonomy.FileVal(nil), d.Values...),
+		})
+	}
+	return out
+}
 
 func newPromptsTestAPI(t *testing.T, dir string) *API {
 	t.Helper()
@@ -21,27 +36,34 @@ func newPromptsTestAPI(t *testing.T, dir string) *API {
 	return &API{st: st, dataDir: dir, logf: func(string, ...any) {}}
 }
 
-// TestLoadPromptsMissingFile 文件缺失回退零值(全内置)。
+// TestLoadPromptsMissingFile 文件缺失 → 回退内嵌种子(全量真源)。
 func TestLoadPromptsMissingFile(t *testing.T) {
 	a := &API{dataDir: t.TempDir(), logf: func(string, ...any) {}}
 	pc := a.loadPrompts()
-	if pc.SystemPrompt != "" || len(pc.Values) != 0 {
-		t.Fatalf("缺失文件应零值, got %+v", pc)
+	seed := taxonomy.Seed()
+	if len(pc.Dimensions) != len(seed.Dimensions) || len(pc.Packs) != len(seed.Packs) {
+		t.Fatalf("缺失文件应回退种子: dims=%d packs=%d", len(pc.Dimensions), len(pc.Packs))
 	}
-	if got := a.promptsConfStatus(); got != "内置" {
-		t.Fatalf("status 应为内置: %q", got)
+	if got := a.systemPrompt(pc); !strings.Contains(got, "视觉艺术专家") {
+		t.Fatalf("种子系统词缺失: %q", got[:40])
+	}
+	if got := a.promptsConfStatus(); !strings.HasPrefix(got, "系统词默认 · 词条") {
+		t.Fatalf("status 应为系统词默认: %q", got)
 	}
 }
 
-// TestLoadPromptsOverride 解析覆盖值 + systemPrompt/userPrompt 热覆盖生效。
-func TestLoadPromptsOverride(t *testing.T) {
+// TestMigrateOldPrompts 旧覆盖式格式(values/removed/menu)启动自动迁移为全量真源:
+// 覆盖生效、素材库并入方向词、removed 删除、新增词条 Free=true、系统词保留、写回新格式。
+func TestMigrateOldPrompts(t *testing.T) {
 	dir := t.TempDir()
 	raw := `{
 	  "system_prompt": "系统词-外置测试",
 	  "values": {
-	    "cat": {"prompt": "方向词-外置", "menu": "scene: test hall"},
-	    "dog": {"prompt": "狗方向-外置", "menu": ""}
-	  }
+	    "cat": {"prompt": "CAT-DIR-V2", "menu": "scene: test hall"},
+	    "dog": {"prompt": "dog dir"},
+	    "zznewsubj": {"dim": "subject", "name": "新题材", "prompt": "new subject prompt", "menu": "scene: x"}
+	  },
+	  "removed": ["dog"]
 	}`
 	if err := os.WriteFile(filepath.Join(dir, "prompts.json"), []byte(raw), 0o644); err != nil {
 		t.Fatal(err)
@@ -49,167 +71,162 @@ func TestLoadPromptsOverride(t *testing.T) {
 	a := newPromptsTestAPI(t, dir)
 	pc := a.loadPrompts()
 
+	// 系统词: 文件自定义优先
 	if got := a.systemPrompt(pc); got != "系统词-外置测试" {
-		t.Fatalf("systemPrompt 应被覆盖: %q", got)
-	}
-	// 未覆盖词条回退内置
-	if got := a.systemPrompt(promptsConf{}); !strings.Contains(got, "视觉艺术专家") {
-		t.Fatalf("空配置应回退内置系统词: %q", got)
+		t.Fatalf("系统词应为文件值: %q", got)
 	}
 
-	// userPrompt: cat menu 覆盖生效(ref 用 menu); dog 空串 menu=清空素材库(回退方向词)
-	combo := map[string]string{"subject": "cat"}
-	req := nextReq{}
-	out := a.userPrompt("u1", req, combo, pc.dict())
-	// menu 覆盖为 test hall(非空) → ref 用 menu 而非方向词
-	if !strings.Contains(out, "scene: test hall") {
-		t.Fatalf("cat menu 应被覆盖: %s", out)
-	}
-	if strings.Contains(out, "cozy windowsill") {
-		t.Fatalf("内置 menu 不应出现: %s", out)
-	}
-
-	// dog: menu 空串=清空素材库 → 回退方向词
-	out2 := a.userPrompt("u1", req, map[string]string{"subject": "dog"}, pc.dict())
-	if !strings.Contains(out2, "狗方向-外置") {
-		t.Fatalf("dog 方向词应生效: %s", out2)
-	}
-	if strings.Contains(out2, "breed:") {
-		t.Fatalf("dog 素材库应被清空: %s", out2)
-	}
-
-	// 坏 JSON 回退零值
-	bad := filepath.Join(dir, "prompts.json")
-	if err := os.WriteFile(bad, []byte("{oops"), 0o644); err != nil {
+	// 过期内置系统词(含旧第9条素材库规则) → 迁移时清空回种子终稿
+	dir2 := t.TempDir()
+	stale := `{"system_prompt": "旧内置改写版……题材词条若提供素材库(服装库/场景库)……", "values": {}}`
+	if err := os.WriteFile(filepath.Join(dir2, "prompts.json"), []byte(stale), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if pc2 := a.loadPrompts(); pc2.SystemPrompt != "" {
-		t.Fatalf("坏 JSON 应回退零值: %+v", pc2)
+	a2 := newPromptsTestAPI(t, dir2)
+	pcStale := a2.loadPrompts()
+	if got := a2.systemPrompt(pcStale); !strings.Contains(got, "方向词") || strings.Contains(got, "素材库(服装库") {
+		t.Fatalf("过期系统词应清洗回种子: %q", got[:60])
+	}
+	// 写回后为新格式(有 dimensions、无 values)
+	onDisk, err := os.ReadFile(filepath.Join(dir, "prompts.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var probe map[string]json.RawMessage
+	if err := json.Unmarshal(onDisk, &probe); err != nil {
+		t.Fatalf("落盘 JSON 非法: %v", err)
+	}
+	if _, ok := probe["dimensions"]; !ok {
+		t.Fatalf("迁移未写回 dimensions: %s", onDisk[:200])
+	}
+	if _, old := probe["values"]; old {
+		t.Fatalf("顶层 values(旧格式)应已消失: %s", onDisk[:200])
+	}
+
+	var cat, dog, zz *taxonomy.FileVal
+	for _, d := range pc.Dimensions {
+		for i := range d.Values {
+			v := &d.Values[i]
+			switch v.ID {
+			case "cat":
+				cat = v
+			case "dog":
+				dog = v
+			case "zznewsubj":
+				zz = v
+			}
+		}
+	}
+	if cat == nil || cat.Prompt != "CAT-DIR-V2\nscene: test hall" {
+		t.Fatalf("cat 覆盖+素材并入不符: %+v", cat)
+	}
+	if dog != nil {
+		t.Fatal("removed 的 dog 不应在词典中")
+	}
+	if zz == nil || zz.Name != "新题材" || !zz.Free || zz.Prompt != "new subject prompt\nscene: x" {
+		t.Fatalf("新增词条迁移不符: %+v", zz)
+	}
+	// 幂等: 再次加载不再触发迁移(文件已是新格式), 结果一致
+	pc2 := a.loadPrompts()
+	if len(pc2.Dimensions) != len(pc.Dimensions) {
+		t.Fatalf("二次加载不一致: %d vs %d", len(pc2.Dimensions), len(pc.Dimensions))
 	}
 }
 
-// TestPromptsConfStatus 状态摘要(词条数=运行时词典总数)。
-func TestPromptsConfStatus(t *testing.T) {
+// TestLoadPromptsNewFormat 新格式直接加载, 不做迁移改写。
+func TestLoadPromptsNewFormat(t *testing.T) {
 	dir := t.TempDir()
-	raw := `{"system_prompt": "x", "values": {"cat": {"prompt": "y"}}}`
-	if err := os.WriteFile(filepath.Join(dir, "prompts.json"), []byte(raw), 0o644); err != nil {
+	// 用种子为底改一个词(深拷贝, 不污染共享种子)
+	seed := cloneSeedForTest()
+	seed.SystemPrompt = "我的系统词"
+	seed.Dimensions[0].Values[0].Prompt = "MY-PROMPT"
+	raw := mustJSON(t, seed)
+	if err := os.WriteFile(filepath.Join(dir, "prompts.json"), raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	a := &API{dataDir: dir, logf: func(string, ...any) {}}
-	builtinN := 0
-	for _, d := range taxonomy.Dimensions {
-		builtinN += len(d.Values)
+	pc := a.loadPrompts()
+	if pc.SystemPrompt != "我的系统词" {
+		t.Fatalf("系统词: %q", pc.SystemPrompt)
 	}
-	want := "系统词外置 · 词条" + strconv.Itoa(builtinN)
+	if pc.Dimensions[0].Values[0].Prompt != "MY-PROMPT" {
+		t.Fatalf("方向词未生效: %q", pc.Dimensions[0].Values[0].Prompt)
+	}
+}
+
+// TestSystemPromptFallback 空系统词回退种子终稿(含第9条方向词规则)。
+func TestSystemPromptFallback(t *testing.T) {
+	got := systemPromptText(promptsConf{})
+	if !strings.Contains(got, "方向词") || !strings.Contains(got, "点踩") {
+		t.Fatal("种子系统词应含第9条方向词+点踩规则")
+	}
+	if strings.Contains(got, "soft flawless skin") {
+		t.Fatal("终稿已删除 soft flawless skin")
+	}
+	if got := systemPromptText(promptsConf{SystemPrompt: "X"}); got != "X" {
+		t.Fatalf("自定义应优先: %q", got)
+	}
+}
+
+// TestPromptsConfStatus 状态摘要。
+func TestPromptsConfStatus(t *testing.T) {
+	dir := t.TempDir()
+	seed := taxonomy.Seed()
+	seed.SystemPrompt = "x"
+	raw := mustJSON(t, seed)
+	if err := os.WriteFile(filepath.Join(dir, "prompts.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := &API{dataDir: dir, logf: func(string, ...any) {}}
+	want := "系统词自定义 · 词条" + itoa(countVals(taxonomy.Seed())) + " · 包9"
 	if got := a.promptsConfStatus(); got != want {
-		t.Fatalf("status 摘要不对: got %q, want %q", got, want)
+		t.Fatalf("status: got %q want %q", got, want)
 	}
 }
 
-// TestDictSynthesis 运行时词典合成: 覆盖/删除/新增/排序确定性。
-func TestDictSynthesis(t *testing.T) {
-	menu := "scene: x"
-	pc := promptsConf{
-		Values: map[string]promptValueOverride{
-			// 覆盖已有词条
-			"cat": {Prompt: "CAT-PROMPT-OVERRIDE"},
-			// 新增词条(带 dim+name)
-			"zznewsubj": {Dim: "subject", Name: "新题材", Prompt: "new subject prompt", Menu: &menu},
-			"aanewsubj": {Dim: "subject", Name: "甲题材", Prompt: "another new prompt"},
-			// 无效新增: 无 dim → 忽略
-			"badnew": {Prompt: "no dim, ignored"},
+// TestUserPromptRefAndDisliked 方向词全文注入 + 点踩清单(弃用标签忽略/存量文本原样)。
+func TestUserPromptRefAndDisliked(t *testing.T) {
+	a := newPromptsTestAPI(t, t.TempDir())
+	pc := a.loadPrompts() // 种子
+	dict := pc.Dict()
+	req := nextReq{
+		Disliked: []string{
+			"subject/cat",          // 活标签 → 中文名(方向句)
+			"subject/ghostval",     // 已弃用标签 → 忽略
+			"legacy fragment text", // 存量文本 → 原样
 		},
-		Removed: []string{"dog", "ghost"}, // ghost 本就不在, 无害
 	}
-	dict := pc.dict()
-
-	var subject []taxonomy.Value
-	catFound, dogFound := false, false
-	total := 0
-	for _, d := range dict {
-		total += len(d.Values)
-		if d.ID != "subject" {
-			continue
-		}
-		subject = d.Values
-		for _, v := range d.Values {
-			if v.ID == "cat" {
-				catFound = v.Prompt == "CAT-PROMPT-OVERRIDE"
-			}
-			if v.ID == "dog" {
-				dogFound = true
-			}
-		}
+	out := a.userPrompt("u1", req, map[string]string{"subject": "cat"}, dict)
+	if !strings.Contains(out, "点踩(画面须避开的概念)") {
+		t.Fatalf("点踩清单缺失: %s", out)
 	}
-	if !catFound {
-		t.Fatal("覆盖未生效: cat prompt 未被改写")
+	if !strings.Contains(out, "猫(") {
+		t.Fatalf("活标签未解析: %s", out)
 	}
-	if dogFound {
-		t.Fatal("删除未生效: dog 仍在词典中")
+	if strings.Contains(out, "ghostval") {
+		t.Fatalf("弃用标签不应下发: %s", out)
 	}
-	// 新增词条: 按 ID 排序(aanewsubj < zznewsubj), 追加在维内末尾
-	var newIDs []string
-	for _, v := range subject {
-		if v.ID == "aanewsubj" || v.ID == "zznewsubj" {
-			newIDs = append(newIDs, v.ID)
-		}
+	if !strings.Contains(out, "legacy fragment text") {
+		t.Fatalf("存量文本应原样: %s", out)
 	}
-	if len(newIDs) != 2 || newIDs[0] != "aanewsubj" || newIDs[1] != "zznewsubj" {
-		t.Fatalf("新增词条排序不对: %v", newIDs)
+	// 方向词字段: cat 方向词全文(种子含素材段)
+	if !strings.Contains(out, `"方向词"`) || !strings.Contains(out, "cozy windowsill") {
+		t.Fatalf("方向词全文缺失: %s", out)
 	}
-	if subject[len(subject)-1].ID != "zznewsubj" {
-		t.Fatal("新增词条应追加在维内末尾")
-	}
-	// 无效新增被忽略
-	for _, d := range dict {
-		for _, v := range d.Values {
-			if v.ID == "badnew" {
-				t.Fatal("无 dim 的新增应被忽略")
-			}
-		}
-	}
-	// 新增词条 name/menu 生效
-	for _, v := range subject {
-		if v.ID == "zznewsubj" {
-			if v.NameCN != "新题材" || v.Menu != "scene: x" {
-				t.Fatalf("新增词条 name/menu 不对: %+v", v)
-			}
-		}
-	}
-	// 总数 = 内置总数 - 1(dog) + 2(新增)
-	builtinN := 0
-	for _, d := range taxonomy.Dimensions {
-		builtinN += len(d.Values)
-	}
-	if want := builtinN - 1 + 2; total != want {
-		t.Fatalf("词典总数=%d, want %d", total, want)
-	}
-	// 确定性: 合成两次结果完全一致
-	dict2 := pc.dict()
-	if len(dict) != len(dict2) {
-		t.Fatal("两次合成长度不一致")
-	}
-	for i := range dict {
-		if len(dict[i].Values) != len(dict2[i].Values) {
-			t.Fatalf("第%d维值数不一致", i)
-		}
-		for j := range dict[i].Values {
-			if dict[i].Values[j].ID != dict2[i].Values[j].ID {
-				t.Fatalf("第%d维第%d值顺序漂移", i, j)
-			}
-		}
+	if strings.Contains(out, "组合参考片段") {
+		t.Fatal("旧字段名应已废弃")
 	}
 }
 
-// TestDictEmpty 零值配置合成 = 内置原样。
-func TestDictEmpty(t *testing.T) {
-	dict := promptsConf{}.dict()
-	if len(dict) != len(taxonomy.Dimensions) {
-		t.Fatalf("维度数=%d, want %d", len(dict), len(taxonomy.Dimensions))
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for i, d := range dict {
-		if len(d.Values) != len(taxonomy.Dimensions[i].Values) {
-			t.Fatalf("第%d维值数不等于内置", i)
-		}
-	}
+	return b
+}
+
+func itoa(n int) string {
+	return strconv.Itoa(n)
 }

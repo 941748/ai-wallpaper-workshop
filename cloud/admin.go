@@ -249,34 +249,35 @@ select.pti,select{background:var(--bg);border:1px solid var(--line);color:var(--
 <div class="kpi"><div class="l">操作</div><div class="v" style="font-size:15px"><button class="tbtn" id="prReload">刷新</button></div></div>
 </div>
 
-<h2>系统提示词 <span class="mut" style="font-size:12px">保存前弹 diff 对照确认; 恢复内置=清除文件覆盖</span></h2>
+<h2>系统提示词 <span class="mut" style="font-size:12px">保存前弹 diff 对照确认; 恢复默认=清除自定义回种子终稿</span></h2>
 <textarea id="prSys" class="pta" rows="12" spellcheck="false"></textarea>
 <div class="row" style="margin:8px 0 18px">
 <button class="tbtn pri" id="prSysSave">保存系统提示词</button>
-<button class="tbtn" id="prSysReset">恢复内置</button>
+<button class="tbtn" id="prSysReset">恢复默认</button>
 <span class="mut" id="prMsg" style="font-size:12px;margin-left:8px"></span>
 </div>
 
 <h2>词条 <span class="mut" style="font-size:12px" id="prCount"></span><span class="mut" style="font-size:12px;margin-left:8px" id="prMsg2"></span></h2>
 <div class="row" style="margin:6px 0;gap:8px;flex-wrap:wrap;align-items:center">
 <select id="prDimF"><option value="">全部维度</option></select>
-<select id="prStatF"><option value="">全部状态</option><option value="changed">仅已改</option><option value="added">仅新增</option><option value="builtin">仅同内置</option></select>
+<select id="prStatF"><option value="">全部状态</option><option value="changed">仅已改</option><option value="added">仅新增</option><option value="same">仅同默认</option></select>
 <input id="prSearch" class="pti" placeholder="搜索 ID / 中文名 / prompt" style="width:200px">
 <button class="tbtn pri" id="prAdd">+ 新增词条</button>
 </div>
 <div id="prEditor"></div>
 <div class="scroll" style="max-height:430px">
 <table class="dtab" id="prTable">
-<thead><tr><th style="width:70px">状态</th><th style="width:110px">中文名</th><th style="width:110px">ID</th><th style="width:60px">维度</th><th>方向词 / 素材库</th><th style="width:130px">引用</th><th style="width:110px">操作</th></tr></thead>
+<thead><tr><th style="width:70px">状态</th><th style="width:110px">中文名</th><th style="width:110px">ID</th><th style="width:60px">维度</th><th>方向词</th><th style="width:130px">引用</th><th style="width:110px">操作</th></tr></thead>
 <tbody id="prTb"></tbody>
 </table>
 </div>
 
-<h2>已删除 <span class="mut" style="font-size:12px">软删除可恢复; 用户画像孤儿键由「全库扫描」清理</span></h2>
-<div class="scroll" style="max-height:200px">
-<table class="dtab" id="prDelTable">
-<thead><tr><th style="width:110px">中文名</th><th style="width:110px">ID</th><th style="width:60px">维度</th><th>方向词</th><th style="width:130px">引用</th><th style="width:80px">操作</th></tr></thead>
-<tbody id="prDelTb"></tbody>
+<h2>风格包 <span class="mut" style="font-size:12px">五维组合增删改查; 单值骨架=风格/题材/色调/情绪各1, 构图1~3; 保存随整份配置生效</span>
+<button class="tbtn pri" id="prPackAdd" style="margin-left:10px">+ 新建风格包</button></h2>
+<div class="scroll" style="max-height:320px">
+<table class="dtab" id="prPackTable">
+<thead><tr><th style="width:140px">包名</th><th>五维取值</th><th style="width:130px">操作</th></tr></thead>
+<tbody id="prPackTb"></tbody>
 </table>
 </div>
 
@@ -722,6 +723,7 @@ function drawSy() {
 let PRV = null;   // 服务端视图(GET 响应)
 let PRW = null;   // raw 工作副本(保存时整份回传)
 let PRE = null;   // 正在编辑的词条 ID(null=未编辑, "__new__"=新增)
+let PPK = null;   // 正在编辑的风格包索引(null=未编辑, -1=新建)
 let PRDirty = false;
 
 async function prLoad() {
@@ -731,7 +733,7 @@ async function prLoad() {
     if (!j.success) { prMsg('加载失败: ' + (j.error || '')); return; }
     PRV = j.data;
     PRW = JSON.parse(JSON.stringify(PRV.raw || {}));
-    PRE = null; PRDirty = false;
+    PRE = null; PPK = null; PRDirty = false;
     prRender();
   } catch (e) { prMsg('加载失败: ' + e); }
 }
@@ -740,7 +742,7 @@ function prMsg(t) { const e = document.getElementById('prMsg2'); if (e) e.textCo
 function prRender() {
   if (!PRV) return;
   document.getElementById('prStatus').textContent = PRV.status || '—';
-  document.getElementById('prSysSrc').textContent = PRV.system_source === 'file' ? '外置' : '内置';
+  document.getElementById('prSysSrc').textContent = PRV.system_source === 'file' ? '自定义' : '默认';
   document.getElementById('prBakN').textContent = String((PRV.backups || []).length);
   const ta = document.getElementById('prSys');
   if (!PRDirty) ta.value = PRV.system_prompt || '';
@@ -752,7 +754,7 @@ function prRender() {
   sel.innerHTML = oh;
   if (cur) sel.value = cur;
   prRenderEntries();
-  prRenderDeleted();
+  prRenderPacks();
   prRenderBackups();
 }
 
@@ -762,8 +764,7 @@ const TABDRAW = {ov:drawOv, us:function(){}, op:drawOp, gn:drawGn, sy:drawSy, pr
 function prBadge(st) {
   if (st === 'added') return '<span class="badge b-new">新增</span>';
   if (st === 'changed') return '<span class="badge b-chg">已改</span>';
-  if (st === 'removed') return '<span class="badge b-del">已删除</span>';
-  return '<span class="badge b-same">同内置</span>';
+  return '<span class="badge b-same">同默认</span>';
 }
 function prRefs(e) {
   let h = '';
@@ -780,41 +781,115 @@ function prRenderEntries() {
   const dimCN = {};
   (PRV.dims || []).forEach(d => { dimCN[d.id] = d.name; });
   let rows = '';
-  if (PRE === '__new__') rows += prEditRow({ id: '', dim: '', name: '', prompt: '', menu: '' });
+  if (PRE === '__new__') rows += prEditRow({ id: '', dim: '', name: '', prompt: '' });
   let shown = 0;
   (PRV.entries || []).forEach(e => {
-    if (e.removed) return;
     if (fd && e.dim !== fd) return;
     if (fs && e.status !== fs) return;
     if (q && (e.id + ' ' + (e.name || '') + ' ' + (e.prompt || '')).toLowerCase().indexOf(q) < 0) return;
     shown++;
-    const menu = e.menu ? '<div class="mut11">素材库: ' + esc(e.menu.substring(0, 90)) + (e.menu.length > 90 ? '…' : '') + '</div>' : '';
     const editing = PRE === e.id;
     rows += '<tr' + (editing ? ' class="pedit"' : '') + '><td>' + prBadge(e.status) + '</td><td>' + esc(e.name || '') +
       '</td><td><code>' + esc(e.id) + '</code></td><td>' + esc(dimCN[e.dim] || e.dim) + '</td>' +
-      '<td>' + esc(e.prompt.substring(0, 100)) + (e.prompt.length > 100 ? '…' : '') + menu + '</td>' +
+      '<td>' + esc(e.prompt.substring(0, 100)).replace(/\n/g, ' · ') + (e.prompt.length > 100 ? '…' : '') + '</td>' +
       '<td>' + prRefs(e) + '</td>' +
       '<td><button class="tbtn sm" data-act="edit" data-id="' + esc(e.id) + '">编辑</button> ' +
       '<button class="tbtn sm danger" data-act="del" data-id="' + esc(e.id) + '">删除</button></td></tr>';
     if (editing) rows += prEditRow(e);
   });
   tb.innerHTML = rows || '<tr><td colspan="7" class="mut11">无匹配词条</td></tr>';
-  document.getElementById('prCount').textContent = '显示 ' + shown + ' / ' + ((PRV.entries || []).filter(x => !x.removed).length);
+  document.getElementById('prCount').textContent = '显示 ' + shown + ' / ' + (PRV.entries || []).length;
 }
-function prRenderDeleted() {
-  const tb = document.getElementById('prDelTb');
-  if (!PRV) return;
+// ---- 风格包增删改查(随整份配置保存; 单值骨架服务端二次校验) ----
+function prRenderPacks() {
+  const tb = document.getElementById('prPackTb');
+  if (!tb || !PRV) return;
+  const packs = (PRW && PRW.packs) || [];
   const dimCN = {};
   (PRV.dims || []).forEach(d => { dimCN[d.id] = d.name; });
   let rows = '';
-  (PRV.entries || []).forEach(e => {
-    if (!e.removed) return;
-    rows += '<tr><td>' + esc(e.name || '') + '</td><td><code>' + esc(e.id) + '</code></td><td>' + esc(dimCN[e.dim] || e.dim) +
-      '</td><td>' + esc(e.prompt.substring(0, 70)) + '</td><td>' + prRefs(e) + '</td>' +
-      '<td><button class="tbtn sm" data-act="restore" data-id="' + esc(e.id) + '">恢复</button></td></tr>';
+  if (PPK === -1) rows += prPackEditRow(null);
+  packs.forEach((p, i) => {
+    const editing = PPK === i;
+    const sum = ['style', 'subject', 'palette', 'mood', 'composition'].map(dim => {
+      const vs = p[dim] || [];
+      const names = vs.map(v => {
+        for (const d of (PRV.raw && PRV.raw.dimensions || [])) {
+          if (d.id !== dim) continue;
+          for (const vv of (d.values || [])) if (vv.id === v) return vv.name;
+        }
+        return v;
+      });
+      return (dimCN[dim] || dim) + ': ' + (names.length ? names.join('/') : '—');
+    }).join(' · ');
+    rows += '<tr' + (editing ? ' class="pedit"' : '') + '><td>' + esc(p.name) + '</td>' +
+      '<td class="mut11" style="font-size:12px">' + esc(sum) + '</td>' +
+      '<td><button class="tbtn sm" data-act="pedit" data-id="' + i + '">编辑</button> ' +
+      '<button class="tbtn sm danger" data-act="pdel" data-id="' + i + '">删除</button></td></tr>';
+    if (editing) rows += prPackEditRow(p);
   });
-  tb.innerHTML = rows || '<tr><td colspan="6" class="mut11">无已删除词条</td></tr>';
+  tb.innerHTML = rows || '<tr><td colspan="3" class="mut11">暂无风格包</td></tr>';
 }
+
+function prPackEditRow(p) {
+  const isNew = !p;
+  const dims = (PRV.raw && PRV.raw.dimensions) || [];
+  let h = '<tr class="pedit"><td colspan="3" style="padding:10px 12px">' +
+    '<div class="row" style="gap:10px;margin-bottom:8px"><span class="mut11">包名</span>' +
+    '<input class="pti" id="ppName" value="' + esc(isNew ? '' : p.name) + '" style="width:160px">' +
+    '<span class="mut11">单值骨架: 风格/题材/色调/情绪各 1, 构图 1~3</span></div>';
+  dims.forEach(d => {
+    const cur = isNew ? [] : (p[d.id] || []);
+    h += '<div style="margin-bottom:6px"><span class="mut11" style="display:inline-block;width:44px">' + esc(d.name) + '</span>';
+    (d.values || []).forEach(v => {
+      const on = cur.indexOf(v.id) >= 0;
+      h += '<label style="margin-right:8px;font-size:12px"><input type="checkbox" data-dim="' + esc(d.id) +
+        '" value="' + esc(v.id) + '"' + (on ? ' checked' : '') + '> ' + esc(v.name) + '</label>';
+    });
+    h += '</div>';
+  });
+  h += '<div class="row" style="gap:8px;margin-top:6px"><button class="tbtn pri" data-act="psave">保存此包</button>' +
+    '<button class="tbtn" data-act="pcancel">取消</button></div></td></tr>';
+  return h;
+}
+
+async function prPackSave() {
+  const nameEl = document.getElementById('ppName');
+  const name = nameEl ? nameEl.value.trim() : '';
+  if (!name || name.length > 40) { prAsk('无法保存', '<div class="bad">包名需 1~40 字</div>', '知道了', true); return; }
+  const sel = { style: [], subject: [], palette: [], mood: [], composition: [] };
+  document.querySelectorAll('#prPackTb input[type=checkbox]:checked').forEach(cb => {
+    if (sel[cb.dataset.dim]) sel[cb.dataset.dim].push(cb.value);
+  });
+  if (sel.style.length !== 1 || sel.subject.length !== 1 || sel.palette.length !== 1 || sel.mood.length !== 1) {
+    prAsk('无法保存', '<div class="bad">风格/题材/色调/情绪 各须恰好选 1 个词条(单值骨架)</div>', '知道了', true); return;
+  }
+  if (sel.composition.length < 1 || sel.composition.length > 3) {
+    prAsk('无法保存', '<div class="bad">构图须选 1~3 个词条</div>', '知道了', true); return;
+  }
+  const pack = { name: name, style: sel.style, subject: sel.subject, palette: sel.palette, mood: sel.mood, composition: sel.composition };
+  const summary = '<div>' + (PPK === -1 ? '新建' : '修改') + '风格包「' + esc(name) + '」</div><div class="sump">' +
+    '风格: ' + esc(sel.style.join('/')) + '<br>题材: ' + esc(sel.subject.join('/')) +
+    '<br>色调: ' + esc(sel.palette.join('/')) + '<br>情绪: ' + esc(sel.mood.join('/')) +
+    '<br>构图: ' + esc(sel.composition.join('/')) + '</div>';
+  if (!(await prAsk('确认保存风格包?', summary, '确认保存'))) return;
+  PRW.packs = PRW.packs || [];
+  if (PPK === -1) PRW.packs.push(pack);
+  else PRW.packs[PPK] = pack;
+  PPK = null;
+  await prSave();
+}
+
+async function prPackDel(i) {
+  const packs = (PRW && PRW.packs) || [];
+  const p = packs[i];
+  if (!p) return;
+  if (!(await prAsk('删除风格包?', '<div>删除「' + esc(p.name) + '」?</div><div class="mut11">已选该包的用户下次保存偏好时自动回退按权重推断; 可从备份回滚找回。</div>', '确认删除'))) return;
+  PRW.packs.splice(i, 1);
+  PPK = null;
+  await prSave();
+}
+
 function prRenderBackups() {
   const tb = document.getElementById('prBakTb');
   if (!PRV) return;
@@ -836,17 +911,15 @@ function prEditRow(e) {
     '<span class="mut11">' + esc(e.dim) + '</span>';
   const nameVal = esc(isNew ? '' : (e.name || ''));
   const promptVal = esc(isNew ? '' : (e.prompt || ''));
-  const menuVal = esc(isNew ? '' : (e.menu || ''));
+  const freeNote = (!isNew && e.status === 'added') ? '<span class="mut11">(新增词条默认豁免包过滤)</span>' : '';
   return '<tr class="pedit"><td colspan="7" style="padding:10px 12px">' +
     '<div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:8px">' +
     '<span class="mut11">ID</span>' + idCell +
     '<span class="mut11">维度</span>' + dimCell +
-    '<span class="mut11">中文名</span><input class="pti" id="prEName" value="' + nameVal + '" style="width:130px">' +
+    '<span class="mut11">中文名</span><input class="pti" id="prEName" value="' + nameVal + '" style="width:130px">' + freeNote +
     '</div>' +
-    '<div class="mut11" style="margin-bottom:3px">方向词 Prompt (英文, 给 LLM 的参考片段)</div>' +
-    '<textarea class="pta" id="prEPrompt" rows="3" spellcheck="false">' + promptVal + '</textarea>' +
-    '<div class="mut11" style="margin:8px 0 3px">素材库 Menu (可选; 格式: 类目: 词1, 词2; 类目2: 词3)</div>' +
-    '<textarea class="pta" id="prEMenu" rows="2" spellcheck="false" placeholder="留空 = 无素材库">' + menuVal + '</textarea>' +
+    '<div class="mut11" style="margin-bottom:3px">方向词 (给 MiMo 的参考全文; 自由多行, 素材已并入; 按方向词要求自由发挥)</div>' +
+    '<textarea class="pta" id="prEPrompt" rows="4" spellcheck="false">' + promptVal + '</textarea>' +
     '<div class="row" style="gap:8px;margin-top:9px">' +
     '<button class="tbtn pri" data-act="save">保存此词条</button>' +
     '<button class="tbtn" data-act="cancel">取消</button>' +
@@ -896,76 +969,65 @@ function prAsk(title, bodyHTML, okText, onlyOk) {
 
 function prFind(id) { return (PRV.entries || []).find(x => x.id === id); }
 
-// 编辑: 摘要确认后写入工作副本并保存
+// 编辑: 摘要确认后写入工作副本(PRW.dimensions 数组)并保存
 async function prDoEdit(id) {
   const isNew = id === '__new__';
-  const e = isNew ? { id: '', dim: document.getElementById('prDimF').value || 'subject', name: '', prompt: '', menu: '' } : prFind(id);
-  if (!e) return;
+  const e = isNew ? null : prFind(id);
+  if (!isNew && !e) return;
   const newId = (document.getElementById('prEId') || {}).value;
   const newDim = (document.getElementById('prEDim') || {}).value;
-  const name = (document.getElementById('prEName') || {}).value.trim();
+  const name = ((document.getElementById('prEName') || {}).value || '').trim();
   const prompt = (document.getElementById('prEPrompt') || {}).value;
-  const menu = (document.getElementById('prEMenu') || {}).value;
   if (isNew) {
     const nid = (newId || '').trim();
     if (!/^[a-z][a-z0-9_-]{0,39}$/.test(nid)) { prAsk('无法保存', '<div class="bad">ID 须小写字母开头, 可含数字/_/-, ≤40字符</div>', '知道了', true); return; }
     if (!name || name.length > 40) { prAsk('无法保存', '<div class="bad">中文名需 1~40 字</div>', '知道了', true); return; }
-    if (!prompt.trim()) { prAsk('无法保存', '<div class="bad">方向词 Prompt 不能为空</div>', '知道了', true); return; }
+    if (!prompt.trim()) { prAsk('无法保存', '<div class="bad">方向词不能为空</div>', '知道了', true); return; }
     if (prFind(nid)) { prAsk('无法保存', '<div class="bad">ID 已存在: ' + esc(nid) + '</div>', '知道了', true); return; }
     const sum = '<div>新增词条</div><div class="sump">ID: <code>' + esc(nid) + '</code><br>维度: ' + esc(newDim) +
-      '<br>中文名: ' + esc(name) + '<br>方向词: ' + esc(prompt.substring(0, 150)) + (prompt.length > 150 ? '…' : '') +
-      (menu ? '<br>素材库: ' + esc(menu.substring(0, 100)) + (menu.length > 100 ? '…' : '') : '') + '</div>';
+      '<br>中文名: ' + esc(name) + '<br>方向词: ' + esc(prompt.substring(0, 150)) + (prompt.length > 150 ? '…' : '') + '</div>';
     if (!(await prAsk('确认新增词条?', sum, '确认新增'))) return;
-    PRW.values = PRW.values || {};
-    PRW.values[nid] = { dim: newDim, name: name, prompt: prompt };
-    if (menu) PRW.values[nid].menu = menu;
+    PRW.dimensions = PRW.dimensions || [];
+    const d = (PRW.dimensions || []).find(x => x.id === newDim);
+    if (!d) { prAsk('无法保存', '<div class="bad">维度不存在: ' + esc(newDim) + '</div>', '知道了', true); return; }
+    d.values = d.values || [];
+    d.values.push({ id: nid, name: name, prompt: prompt, free: true });
   } else {
     if (!name || name.length > 40) { prAsk('无法保存', '<div class="bad">中文名需 1~40 字</div>', '知道了', true); return; }
-    if (!prompt.trim()) { prAsk('无法保存', '<div class="bad">方向词 Prompt 不能为空</div>', '知道了', true); return; }
-    const sum = '<div>修改词条「' + esc(e.name) + '」(<code>' + esc(e.id) + '</code>)</div><div class="sump">' +
+    if (!prompt.trim()) { prAsk('无法保存', '<div class="bad">方向词不能为空</div>', '知道了', true); return; }
+    const sum = '<div>修改词条「' + esc(e.name) + '」(<code>' + esc(e.id) + ')</code></div><div class="sump">' +
       (name !== (e.name || '') ? '中文名: ' + esc(e.name || '(空)') + ' → ' + esc(name) + '<br>' : '') +
-      (prompt !== (e.prompt || '') ? '方向词: ' + esc((e.prompt || '(空)').substring(0, 120)) + ' → ' + esc(prompt.substring(0, 120)) + (prompt.length > 120 ? '…' : '') + '<br>' : '') +
-      (menu !== (e.menu || '') ? '素材库: ' + esc((e.menu || '(无)').substring(0, 100)) + ' → ' + esc(menu.substring(0, 100) || '(无)') : '') + '</div>';
+      (prompt !== (e.prompt || '') ? '方向词: ' + esc((e.prompt || '(空)').substring(0, 120)) + ' → ' + esc(prompt.substring(0, 120)) + (prompt.length > 120 ? '…' : '') : '') + '</div>';
     if (!(await prAsk('确认修改?', sum, '确认保存'))) return;
-    PRW.values = PRW.values || {};
-    const ov = PRW.values[e.id] || {};
-    ov.prompt = prompt;
-    ov.menu = menu;
-    ov.name = name;
-    PRW.values[e.id] = ov;
+    const d = (PRW.dimensions || []).find(x => x.id === e.dim);
+    const v = d && (d.values || []).find(x => x.id === e.id);
+    if (!v) { prAsk('保存失败', '<div class="bad">工作副本中找不到词条</div>', '知道了', true); return; }
+    v.name = name;
+    v.prompt = prompt;
   }
   await prSave();
 }
 
-// 删除: 展示引用风险后软删(进 removed) / 新增词条则直接移除
+// 删除: 从词典直接移除(恢复走备份回滚); 被风格包引用时阻止(先改包)
 async function prDoDel(id) {
   const e = prFind(id);
   if (!e) return;
   let risk = '';
-  if (e.pack_refs && e.pack_refs.length) risk += '<div class="bad">被风格包引用: ' + esc(e.pack_refs.join('、')) + '</div>';
-  if (e.user_refs) risk += '<div class="bad">被 ' + e.user_refs + ' 个用户画像引用(权重或点踩)</div>';
+  if (e.pack_refs && e.pack_refs.length) risk += '<div class="bad">被风格包引用: ' + esc(e.pack_refs.join('、')) + ' — 请先在风格包中改选其他词条, 再删除本词条</div>';
+  if (e.user_refs) risk += '<div class="bad">被 ' + e.user_refs + ' 个用户画像引用(权重或点踩; 孤儿键由「全库扫描」清理)</div>';
   if (!risk) risk = '<div class="mut11">无引用</div>';
+  if (e.pack_refs && e.pack_refs.length) { await prAsk('无法删除', risk, '知道了', true); return; }
   const body = '<div>删除词条「' + esc(e.name) + '」(<code>' + esc(e.id) + '</code>)?</div>' +
     '<div class="sump">' + risk + '</div>' +
-    '<div class="mut11" style="margin-top:6px">' + (e.status === 'added' ? '新增词条: 从配置直接移除。' : '内置词条: 进入已删除列表可随时恢复; 用户画像孤儿键由「全库扫描」清理。') + '</div>';
+    '<div class="mut11" style="margin-top:6px">从词典直接移除; 需要时可从备份回滚找回。</div>';
   if (!(await prAsk('确认删除', body, '确认删除'))) return;
-  PRW.values = PRW.values || {};
-  if (e.status === 'added') {
-    delete PRW.values[e.id];
-  } else {
-    PRW.removed = PRW.removed || [];
-    if (PRW.removed.indexOf(e.id) < 0) PRW.removed.push(e.id);
+  PRW.dimensions = PRW.dimensions || [];
+  for (const d of PRW.dimensions) {
+    if (d.id === e.dim) d.values = (d.values || []).filter(v => v.id !== id);
   }
   await prSave();
 }
 
-async function prDoRestore(id) {
-  const e = prFind(id);
-  if (!e) return;
-  if (!(await prAsk('恢复词条', '<div>恢复「' + esc(e.name) + '」(<code>' + esc(e.id) + '</code>)?</div><div class="mut11">恢复后重新进入出图轮换。</div>', '确认恢复'))) return;
-  PRW.removed = (PRW.removed || []).filter(x => x !== id);
-  await prSave();
-}
 
 async function prDoRollback(file) {
   if (!(await prAsk('回滚配置', '<div>回滚到备份 <code>' + esc(file) + '</code>?</div><div class="bad">当前内容会先自动备份, 不会丢失。</div>', '确认回滚'))) return;
@@ -994,7 +1056,7 @@ async function prSaveSys() {
 }
 async function prResetSys() {
   if (!PRV) return;
-  if (!(await prAsk('恢复内置系统提示词?', '<div>清除文件中的 system_prompt 覆盖, 回退到编译内置版本。</div><div class="mut11">当前外置内容会保留在备份中, 可回滚找回。</div>', '恢复内置'))) return;
+  if (!(await prAsk('恢复默认系统提示词?', '<div>清除文件中的 system_prompt 自定义, 回退到种子默认版本(负责人终稿)。</div><div class="mut11">当前自定义内容会保留在备份中, 可回滚找回。</div>', '恢复默认'))) return;
   PRW.system_prompt = '';
   PRDirty = false;
   if (await prSave()) prRender();
@@ -1056,7 +1118,14 @@ function prDiffHTML(oldT, newT) {
     if (act === 'edit') { PRE = id; prRenderEntries(); const el = document.getElementById('prEPrompt'); if (el) el.focus(); }
     else if (act === 'del') prDoDel(id);
   });
-  bind('prDelTb', (act, id) => { if (act === 'restore') prDoRestore(id); });
+  on('prPackAdd', 'click', () => { if (!PRV) return; PPK = -1; prRenderPacks(); });
+  bind('prPackTb', (act, id) => {
+    const i = parseInt(id, 10);
+    if (act === 'pedit') { PPK = i; prRenderPacks(); }
+    else if (act === 'pdel') prPackDel(i);
+    else if (act === 'psave') prPackSave();
+    else if (act === 'pcancel') { PPK = null; prRenderPacks(); }
+  });
   bind('prBakTb', (act, f) => { if (act === 'rb') prDoRollback(f); });
   // 编辑行内按钮(事件委托到表格, 行是动态的)
   document.getElementById('prTb').addEventListener('click', ev => {
@@ -1177,7 +1246,7 @@ func cnLabel(dict []taxonomy.Dimension, dim, val string) string {
 // dict=运行时词典(nil 回退内置), 供新词条/改名显示中文。
 func dimTops(dict []taxonomy.Dimension, profileJSON, dislikedJSON string) map[string]string {
 	out := map[string]string{}
-	for _, d := range taxonomy.Dimensions {
+	for _, d := range dict {
 		out[d.ID] = "—"
 	}
 	if profileJSON == "" {
@@ -1196,7 +1265,7 @@ func dimTops(dict []taxonomy.Dimension, profileJSON, dislikedJSON string) map[st
 			}
 		}
 	}
-	for _, d := range taxonomy.Dimensions {
+	for _, d := range dict {
 		prefix := d.ID + "/"
 		maxW := 0.0
 		var tops []string
@@ -1273,7 +1342,7 @@ func buildPrefAgg(dict []taxonomy.Dimension, rows []store.UserPrefRow) (packs ma
 	packs = map[string]int{}
 	likes = map[string]map[string]int{}
 	dislikes = map[string]int{}
-	for _, d := range taxonomy.Dimensions {
+	for _, d := range dict {
 		likes[d.ID] = map[string]int{}
 	}
 	for _, r := range rows {
@@ -1446,10 +1515,11 @@ func (a *API) handleAdminUserDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 画像: 五维 Top(中文维名) + 点踩(中文)
-	dict := a.loadPrompts().dict()
+	pc := a.loadPrompts()
+	dict := pc.Dict()
 	tops := dimTops(dict, pr.Profile, pr.Disliked)
 	topsCN := map[string]string{}
-	for _, d := range taxonomy.Dimensions {
+	for _, d := range dict {
 		if v := tops[d.ID]; v != "" && v != "—" {
 			topsCN[d.NameCN] = v
 		}
@@ -1552,7 +1622,7 @@ func (a *API) handleAdminUserDetail(w http.ResponseWriter, r *http.Request) {
 		},
 		"edit": map[string]any{
 			"profile": rawW, "disliked": rawD, "dims": dimsEdit,
-			"packs": packsAny, "pack_list": dictPacksOf(dict),
+			"packs": packsAny, "pack_list": dictPacksOf(dict, pc.Packs),
 		},
 		"quota": map[string]any{
 			"gen_hour": a.genHour, "gen_day": a.genDay,
@@ -1566,7 +1636,6 @@ func (a *API) handleAdminUserDetail(w http.ResponseWriter, r *http.Request) {
 		"events":  evs,
 	})
 }
-
 
 // buildLights 概览四状态灯(调度心跳/出图机/队列/最近完成)。
 // handleAdmin 与 /admin/status 局部刷新端点共用。
@@ -1619,7 +1688,6 @@ func (a *API) buildLights() []lightRow {
 	return lights
 }
 
-
 // llmStatusText 大模型连接与套餐余额(面板加载/轮询即实测 Token Plan 端点, 6s 超时)。
 func (a *API) llmStatusText() (conn, bal string) {
 	// 大模型状态(2026-11-28): 面板加载即实测 Token Plan 端点 —— 连接与余额是同一次请求
@@ -1660,7 +1728,6 @@ func (a *API) llmStatusText() (conn, bal string) {
 	return conn, bal
 }
 
-
 // ossStatusText OSS 存储用量与连通(同一次 GetBucketStat, 页面加载/轮询即实测网络往返)。
 func (a *API) ossStatusText() (storageTxt, link string) {
 	// OSS 连通: 与存储卡共用同一次 GetBucketStat(页面加载即实测一次网络往返)
@@ -1680,7 +1747,6 @@ func (a *API) ossStatusText() (storageTxt, link string) {
 	}
 	return storageTxt, link
 }
-
 
 // handleAdminStatus GET /api/v1/admin/status 轻量活状态(局部自动刷新: 前端 60s 轮询,
 // 只替换状态灯与外部资源卡的 DOM —— 不整页重载/不重画图表/不关详情抽屉)。
@@ -1734,13 +1800,13 @@ func (a *API) handleAdminStatus(w http.ResponseWriter, r *http.Request) {
 		"oss":          ossSt,
 		"oss_link":     ossLink,
 		"prompts_conf": a.promptsConfStatus(),
-		"today_gen":  todayGen,
-		"today_ok":   todayOK,
-		"rate":       rate,
-		"today_img":  todayImg,
-		"gen_diff":   genDiff, "gen_cls": genCls,
-		"ok_diff":    okDiff, "ok_cls": okCls,
-		"img_diff":   imgDiff, "img_cls": imgCls,
+		"today_gen":    todayGen,
+		"today_ok":     todayOK,
+		"rate":         rate,
+		"today_img":    todayImg,
+		"gen_diff":     genDiff, "gen_cls": genCls,
+		"ok_diff": okDiff, "ok_cls": okCls,
+		"img_diff": imgDiff, "img_cls": imgCls,
 	})
 }
 
@@ -1753,7 +1819,7 @@ func (a *API) handleAdmin(w http.ResponseWriter, r *http.Request) {
 
 	// ---- 用户 + 画像 ----
 	prefRows, _ := a.st.AdminUserPrefRows()
-	dict := a.loadPrompts().dict()
+	dict := a.loadPrompts().Dict()
 	userRows := make([]userTblRow, 0, len(prefRows))
 	for _, pr := range prefRows {
 		tops := dimTops(dict, pr.Profile, pr.Disliked)
@@ -1882,7 +1948,7 @@ func (a *API) handleAdmin(w http.ResponseWriter, r *http.Request) {
 	// ---- 偏好聚合 ----
 	packs, likes, dislikes := buildPrefAgg(dict, prefRows)
 	likeOut := map[string][][2]any{}
-	for _, d := range taxonomy.Dimensions {
+	for _, d := range dict {
 		likeOut[d.ID] = reversePairs(topN(likes[d.ID], 10))
 	}
 

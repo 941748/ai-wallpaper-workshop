@@ -69,7 +69,7 @@ func newTestServer(t *testing.T, llmBase string, withLLM bool) *testServer {
 	api := &API{st: st, llm: llmClient, reg: reg, q: q, dataDir: data,
 		version: "test", logf: func(string, ...any) {},
 		jobNotify: make(chan struct{}, 1),
-		genHour: 12, genDay: 60, llmHour: 16, llmDay: 90, androidGenDay: 12}
+		genHour:   12, genDay: 60, llmHour: 16, llmDay: 90, androidGenDay: 12}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	go q.Run(ctx)
@@ -1135,11 +1135,11 @@ func TestProfilePushAndGuard(t *testing.T) {
 	}
 	dict := env.Data["dict"].(map[string]any)
 	dims := dict["dimensions"].([]any)
-	if len(dims) != len(taxonomy.Dimensions) {
+	if len(dims) != len(taxonomy.Seed().Dimensions) {
 		t.Fatalf("dict 维度数: %d", len(dims))
 	}
 	dpacks := dict["packs"].([]any)
-	if len(dpacks) != len(taxonomy.PresetPacks) {
+	if len(dpacks) != len(taxonomy.Seed().Packs) {
 		t.Fatalf("dict 包数: %d", len(dpacks))
 	}
 	firstPack := dpacks[0].(map[string]any)

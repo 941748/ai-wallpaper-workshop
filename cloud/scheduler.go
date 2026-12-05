@@ -79,7 +79,7 @@ func (a *API) proactivePregen() {
 		} else {
 			tmp := config.NewProfile()
 			tmp.Weights = req.Profile
-			if len(prompt.InferPacks(tmp)) == 0 {
+			if len(prompt.InferPacks(tmp, a.loadPrompts().Packs)) == 0 {
 				continue
 			}
 		}

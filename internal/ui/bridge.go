@@ -23,6 +23,7 @@ import (
 	"wallpaper/internal/install"
 	"wallpaper/internal/scheduler"
 	"wallpaper/internal/store"
+	"wallpaper/internal/taxonomy"
 	"wallpaper/internal/tick"
 	"wallpaper/internal/update"
 )
@@ -76,6 +77,11 @@ func (b *Bridge) syncProfileOnStart() {
 	if err != nil {
 		b.st.Log("启动同步: 拉取服务端画像失败(整点 tick 兜底): %v", err)
 		return
+	}
+	if remote.Dict != nil && len(remote.Dict.Dimensions) > 0 {
+		if err := cloud.SaveDictCache(b.dir, remote.Dict); err != nil {
+			b.st.Log("启动同步: 词典缓存写入失败: %v", err)
+		}
 	}
 	b.mu.Lock()
 	_, ok := tick.PullRemoteProfile(b.dir, b.cfg, remote)
@@ -231,9 +237,14 @@ func (b *Bridge) FirstRunSetup() {
 	}
 
 	// 2) 全新画像 → 显式落默认风格包(引擎按 Packs 执行, 不再依赖推断)
+	//    词典/包来自磁盘缓存(首装可能无缓存: 新装画像零喜欢 → 仍走默认包, 不依赖词典)
 	profile, _ := config.LoadProfile(b.dir)
-	if profile != nil && profile.Packs == nil && likesInProfile(profile) == 0 {
-		profile.Packs = selectedPackNames(initSelectedPacks(profile))
+	if profile != nil && profile.Packs == nil && likesInProfile(profile, nil) == 0 {
+		var tp []taxonomy.Pack
+		if cd, err := cloud.LoadDictCache(b.dir); err == nil {
+			_, tp = cd.Taxonomy()
+		}
+		profile.Packs = selectedPackNames(initSelectedPacks(profile, tp), tp)
 		if err := profile.Save(b.dir); err != nil {
 			b.st.Log("FirstRunSetup: 默认风格包落盘失败: %v", err)
 		}

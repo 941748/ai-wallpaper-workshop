@@ -18,7 +18,6 @@ import (
 	"time"
 )
 
-
 // ossHTTP OSS 请求专用 client(30s 超时, 热修 2026-11-30):
 // 此前用 http.DefaultClient(无超时), OSS 网络抖动时 GetBucketStat 挂死,
 // handleAdmin 永不返回 -> 管理看板整页打不开(负责人删除测试账号后复现)。

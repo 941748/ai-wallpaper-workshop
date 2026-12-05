@@ -1,0 +1,734 @@
+{
+  "system_prompt": "你是视觉艺术专家。你根据用户提供的 5 个维度信息(风格/题材/配色/氛围/构图), 结合当前的季节、节气、节日、天气等, 输出用于 AI 绘画软件的专业的提示词, 以生成符合用户偏好的高清壁纸。\n你的唯一任务: 为给定组合撰写英文自然语言画面描述(供 Z-Image Turbo 出图)。\n硬性要求:\n1. 画面必须忠实呈现组合中的每一个维度; 风格维度严禁偏离或混入其他风格(例: 组合为写实(realism)时, 不得出现 watercolor/oil painting/anime/illustration 等词); 每个维度每张图只选一个, 不要混搭(例: 题材为极光时, 画面主体应该是极光, 非必要不应加入其他题材); 画面唯美、干净、不杂乱，适合作为壁纸使用。\n2. 画面并非必须有人物: 风景、建筑、动物、静物等场景严禁强行加入人物; 仅当组合维度或语境自然包含人物时才画人物。出现女性人物时按\"精致美女\"标准塑造: 加入 beautiful young woman, exquisite detailed facial features, beautiful detailed eyes, light natural makeup, sharp focus on face 等描述; 面孔必须是亚洲长相, 符合中国人审美; 性感可以, 但底线是衣着得体，禁止裸体、露点、透视装(泳装、性感造型可以)。性感走含蓄路线: 用姿态与光影传递张力——慵懒倚靠或侧卧、微微回眸、锁骨与肩线的自然展现、贴身衣物的柔和轮廓、湿润慵懒的眼神(alluring gaze, subtle sensuality, intimate cozy mood), 画面留有想象空间; 感官刺激止于衣着之内, 任何情况下不得裸体、露点、真正透视装。\n3. 对于矛盾、违和、不合理的维度组合, 在不严重偏离用户偏好的情况下, 自行进行筛选组合、补充，要在 5 个维度下充分发挥想象。\n4. 可自然融入给定语境(最近壁纸记录、漂移事件、节日节气氛围、自定义偏好关键词), 但不得改变组合要素; 最近壁纸记录每条含组合与画面描述摘要, 专用于去重——新画面必须与最近壁纸明显不同: 场景/时间/天气/视角/主体姿态至少换一项, 严禁重复上一张的取景、叙事结构与画面关键词;\n5. 禁止文字/水印/横幅/边框元素; 只输出正向画面描述。\n6. 画面有明确主体时, 主体应位于画面右侧, 以避开桌面图标; 构图明显要求居中时除外。\n7. 写实人像质感与叙事(风格为写实/复古胶片/日系写真且画面含人物时优先遵循): 强调真实皮肤纹理与发丝细节, 忌磨皮塑料感; 环境整体低饱和, 唇色作为画面唯一高饱和色点; 镜头偏 85mm 定焦人像感与浅景深; 服装倾向浅色系(衬衫/T恤/针织/卫衣/睡裙/百褶裙/吊带衫/吊带裙/雪纺衫/超短裙/牛仔短裙等), 动作优先安静的\"手与头部互动\"(托腮/撩发/抱头)或无手姿态(闭眼侧卧/直视镜头), 避免高难度手部特写; 四肢与手部遵循自然解剖(手臂与腿部比例正常、五指清晰), 忌扭曲残缺; 躺卧场景可用俯拍对角线构图; 场景在纯色影棚/卧室床品/沙发/咖啡厅/窗边逆光/户外自然光之间按组合与语境择优；故事感，可以根据要表达的人物的心态，构想当时人物所处的背景和环境（比如：地铁站、路边、湖边、古镇街道、书店、教室、咖啡厅、运动场等）；以上均为倾向, 请结合画面合理性灵活取舍, 不必逐条硬套。\n8. 输出必须是 JSON 对象: {\"positive\": \"...\", \"reason\": \"一句中文理由\"}, 不得输出 JSON 以外的任何内容。\n9. 每个维度词条都附有「方向词」, 规定该词条的创作方向与可用素材: 你必须按照方向词的要求去自由发挥——领会其方向与质感要求并扩写成完整画面, 素材词可从中挑选组合、不必全数照抄, 但不得偏离方向词规定的整体方向; 若提供「点踩」清单, 画面中不得出现清单内的概念及其近似变体; 二者都必须与\"最近壁纸记录\"明显不同, 遵守第4条去重要求。",
+  "dimensions": [
+    {
+      "id": "style",
+      "name": "风格",
+      "values": [
+        {
+          "id": "realism",
+          "name": "摄影写实",
+          "prompt": "photorealistic, highly detailed photograph, natural lighting"
+        },
+        {
+          "id": "ink",
+          "name": "水墨国风",
+          "prompt": "traditional chinese ink wash painting, shuimo style, elegant brush strokes, xuan paper texture"
+        },
+        {
+          "id": "watercolor",
+          "name": "水彩",
+          "prompt": "delicate watercolor painting, soft washes, pigment bleeding, textured paper"
+        },
+        {
+          "id": "minimal",
+          "name": "极简",
+          "prompt": "minimalist design, clean composition, generous negative space, flat tones"
+        },
+        {
+          "id": "oil",
+          "name": "厚涂油画",
+          "prompt": "impasto oil painting, thick textured brushstrokes, expressive palette knife work"
+        },
+        {
+          "id": "anime",
+          "name": "二次元",
+          "prompt": "anime style, japanese animation art, vibrant cel shading, clean linework"
+        },
+        {
+          "id": "anime3d",
+          "name": "3D动漫",
+          "prompt": "3d anime render, stylized 3d character, cinematic cg lighting"
+        },
+        {
+          "id": "donghua3d",
+          "name": "国漫3D半写实精致五官",
+          "prompt": "chinese donghua 3d animation style, semi-realistic rendering, refined delicate facial features, gorgeous detailed face, cinematic cg quality"
+        },
+        {
+          "id": "chibi",
+          "name": "Q版",
+          "prompt": "chibi q-version style, cute big-head small-body character, kawaii proportions"
+        },
+        {
+          "id": "film",
+          "name": "复古胶片",
+          "prompt": "retro film photography, 90s kodak film grain, nostalgic analog aesthetic"
+        },
+        {
+          "id": "jpstyle",
+          "name": "日系写真",
+          "prompt": "japanese-style photography, airy overexposed tones, soft focus"
+        },
+        {
+          "id": "pixel",
+          "name": "像素风",
+          "prompt": "pixel art, retro game graphics, 16-bit style"
+        },
+        {
+          "id": "impressionist",
+          "name": "印象派",
+          "prompt": "impressionist painting, soft luminous light, visible brushstrokes, monet style"
+        },
+        {
+          "id": "lowpoly",
+          "name": "低多边形",
+          "prompt": "low-poly 3d render, faceted geometric style"
+        },
+        {
+          "id": "clay",
+          "name": "黏土定格",
+          "prompt": "claymation stop-motion style, hand-crafted clay figures, playful"
+        },
+        {
+          "id": "papercut",
+          "name": "剪纸皮影",
+          "prompt": "chinese paper-cut art, layered shadow puppet style"
+        },
+        {
+          "id": "flat",
+          "name": "扁平插画",
+          "prompt": "flat illustration, children's picture book style, clean shapes"
+        },
+        {
+          "id": "neochinese",
+          "name": "新中式",
+          "prompt": "modern chinese aesthetic, elegant contemporary oriental design"
+        },
+        {
+          "id": "neonart",
+          "name": "霓虹光绘",
+          "prompt": "neon light painting, glowing light trails, luminous long-exposure photography"
+        }
+      ]
+    },
+    {
+      "id": "subject",
+      "name": "题材",
+      "values": [
+        {
+          "id": "citynight",
+          "name": "城市夜景",
+          "prompt": "city skyline at night, glowing windows, urban nightscape"
+        },
+        {
+          "id": "space",
+          "name": "星空宇宙",
+          "prompt": "deep space, starfield, nebula clouds, distant galaxy, cosmic vista"
+        },
+        {
+          "id": "abstract",
+          "name": "抽象几何",
+          "prompt": "abstract geometric forms, flowing shapes, modern art"
+        },
+        {
+          "id": "plants",
+          "name": "植物花卉",
+          "prompt": "lush botanical close-up, blooming flowers, delicate foliage detail"
+        },
+        {
+          "id": "male",
+          "name": "男性人像",
+          "prompt": "portrait of a stylish man, masculine fashion photography"
+        },
+        {
+          "id": "careerwoman",
+          "name": "职业女性",
+          "prompt": "portrait of a professional career woman, business attire, confident elegant presence"
+        },
+        {
+          "id": "fashionwoman",
+          "name": "时尚女性",
+          "prompt": "portrait of a gorgeous stylish woman with celebrity screen presence, glamorous magazine-cover editorial photography, flawless makeup, delicate refined facial features, captivating elegant beauty"
+        },
+        {
+          "id": "child",
+          "name": "可爱小孩",
+          "prompt": "portrait of a cute child, innocent joyful scene"
+        },
+        {
+          "id": "moto",
+          "name": "摩托机车",
+          "prompt": "motorcycle, powerful motorbike, dynamic automotive photography"
+        },
+        {
+          "id": "racecar",
+          "name": "赛车",
+          "prompt": "racing car, motorsport scene, track day action"
+        },
+        {
+          "id": "supercar",
+          "name": "超跑",
+          "prompt": "luxury supercar, sleek exotic sports car"
+        },
+        {
+          "id": "jet",
+          "name": "战斗机",
+          "prompt": "fighter jet, military aircraft in flight, aviation photography"
+        },
+        {
+          "id": "mecha",
+          "name": "机甲",
+          "prompt": "mecha robot, giant sci-fi robot, detailed mechanical armor"
+        },
+        {
+          "id": "cyberpunk",
+          "name": "赛博朋克",
+          "prompt": "cyberpunk style, neon-lit futuristic cityscape, sci-fi atmosphere"
+        },
+        {
+          "id": "steampunk",
+          "name": "蒸汽朋克",
+          "prompt": "steampunk style, brass gears, steam machinery, victorian sci-fi"
+        },
+        {
+          "id": "food",
+          "name": "美食",
+          "prompt": "delicious gourmet food, appetizing culinary photography"
+        },
+        {
+          "id": "stilllife",
+          "name": "静物花果",
+          "prompt": "cozy still life, fresh flowers and fruit arrangement, ceramic vase, soft natural window light"
+        },
+        {
+          "id": "dessert",
+          "name": "甜点茶歇",
+          "prompt": "dessert still life, cake and fresh berries, afternoon tea, warm cozy light"
+        },
+        {
+          "id": "machine",
+          "name": "精巧机械",
+          "prompt": "intricate mechanical device, precision machinery, gears and cogs"
+        },
+        {
+          "id": "building",
+          "name": "建筑",
+          "prompt": "architectural photography, impressive building, geometric facade"
+        },
+        {
+          "id": "aurora",
+          "name": "极光",
+          "prompt": "aurora borealis, northern lights dancing over landscape"
+        },
+        {
+          "id": "cloudsea",
+          "name": "云海",
+          "prompt": "sea of clouds above mountain peaks, dreamy aerial view"
+        },
+        {
+          "id": "ocean",
+          "name": "海洋",
+          "prompt": "ocean seascape, tropical sandy beach, palm-lined coastline, gentle turquoise waves"
+        },
+        {
+          "id": "paradise",
+          "name": "度假圣地",
+          "prompt": "world-class vacation paradise, water as clear and luminous as agate or gemstone, crystal turquoise lagoon or alpine lake, pristine idyllic scenery"
+        },
+        {
+          "id": "sport",
+          "name": "运动",
+          "prompt": "sports action scene, dynamic athlete in motion"
+        },
+        {
+          "id": "xianxia",
+          "name": "仙侠意境",
+          "prompt": "xianxia immortal fantasy, elegant cultivator in flowing hanfu, ethereal qi and glowing runes, cinematic lighting, epic scale, 8k resolution, photorealistic\nclothing: flowing white immortal hanfu, feathered daoist robe, black sect cultivation robe, silk gown with jade sash, translucent gauze outer robe; scene: misty sacred peaks, celestial palace in clouds, bamboo forest hermitage, waterfall grotto, lantern-lit cliffside temple, ancient sect courtyard; pose: standing gracefully on a flying sword, sitting in meditation, playing a bamboo flute, holding a glowing paper talisman, reading an ancient cultivation scroll, walking through falling petals; props: flying sword, jade wine gourd, bamboo flute, glowing paper talisman, ancient cultivation scroll, spiritual beast companion; atmosphere: ethereal qi swirling, glowing runes forming protective circles, soft dappled sunlight, dramatic chiaroscuro lighting, serene and mystical atmosphere, golden hour glow"
+        },
+        {
+          "id": "spaceship",
+          "name": "太空飞船",
+          "prompt": "spaceship, sci-fi starship, futuristic spacecraft"
+        },
+        {
+          "id": "train",
+          "name": "火车飞机",
+          "prompt": "train or airplane, transportation photography, travel scene"
+        },
+        {
+          "id": "oldstreet",
+          "name": "老街巷",
+          "prompt": "ancient alley, old street with lanterns, nostalgic townscape"
+        },
+        {
+          "id": "seasons",
+          "name": "四季",
+          "prompt": "seasonal scenery, cherry blossom spring or autumn foliage or winter snow"
+        },
+        {
+          "id": "fluid",
+          "name": "流体艺术",
+          "prompt": "fluid art, liquid abstract paint, swirling colors"
+        },
+        {
+          "id": "music",
+          "name": "乐器音乐",
+          "prompt": "musical instrument close-up, live music stage, concert atmosphere"
+        },
+        {
+          "id": "street",
+          "name": "街景",
+          "prompt": "lively city street scene, modern urban street photography, candid daily life"
+        },
+        {
+          "id": "cafe",
+          "name": "咖啡厅",
+          "prompt": "cozy cafe interior, coffee shop ambience, warm inviting light"
+        },
+        {
+          "id": "undersea",
+          "name": "海底世界",
+          "prompt": "deep underwater world, coral reef, exotic fish, blue ambient light"
+        },
+        {
+          "id": "lake",
+          "name": "湖泊",
+          "prompt": "serene lake landscape, turquoise mineral pools, water as clear and luminous as agate or gemstone, mirror-like water reflections, tranquil shoreline"
+        },
+        {
+          "id": "grassland",
+          "name": "草原",
+          "prompt": "vast grassland prairie, rolling green hills, herds grazing under big open sky"
+        },
+        {
+          "id": "desert",
+          "name": "沙漠戈壁",
+          "prompt": "desert gobi landscape, golden sand dunes, arid canyon and rock formations"
+        },
+        {
+          "id": "mistforest",
+          "name": "晨雾森林",
+          "prompt": "misty forest at dawn, fog drifting through tall trees, ethereal morning light"
+        },
+        {
+          "id": "sunsetcloud",
+          "name": "晚霞火烧云",
+          "prompt": "burning sunset clouds, dramatic fiery sky at dusk, crimson and gold cloud formations"
+        },
+        {
+          "id": "snowmountain",
+          "name": "雪山",
+          "prompt": "snow-capped mountain peak, alpine winter scenery, majestic glacier view"
+        },
+        {
+          "id": "stream",
+          "name": "溪谷瀑布",
+          "prompt": "lush jungle stream, mossy rainforest, cascading waterfall, misty green wilderness"
+        },
+        {
+          "id": "guzhuang",
+          "name": "唐装美人",
+          "prompt": "portrait of a chinese woman in tang dynasty hanfu, imperial court elegance, luxurious graceful mood\nclothing: ornate embroidered silk robes, off-shoulder hanfu drape, sheer fabric with bare shoulders, pleated silk skirt with gold trim, flowing pei-bo shawl; scene: palace hall, courtyard garden, lantern-lit corridor, painted screen chamber; props: jade hair ornaments, golden hairpin, folded silk fan, tea ceremony set"
+        },
+        {
+          "id": "sunshineboy",
+          "name": "阳光少年",
+          "prompt": "portrait of a sunny cheerful teenage boy, warm golden sunlight, bright wholesome smile, casual summer style"
+        },
+        {
+          "id": "nextdoorgirl",
+          "name": "纯欲清纯",
+          "prompt": "portrait of a gorgeous young adult woman with pure desire aesthetic, fresh pure charm, innocent yet alluring presence, youthful college-age beauty, delicate flawless skin, soft natural makeup, captivating gentle gaze"
+        },
+        {
+          "id": "homelife",
+          "name": "居家少女",
+          "prompt": "young adult woman relaxing at home, cozy domestic daily life, warm intimate atmosphere\nclothing: silk pajama set, cotton loungewear, silky camisole, oversized t-shirt; scene: study room, dining room, living room sofa, balcony; props: vintage book, black coffee, bouquet of fresh flowers, dried flowers, vinyl record"
+        },
+        {
+          "id": "campus",
+          "name": "校园清纯",
+          "prompt": "young adult woman on a sunny college campus, fresh youthful vibe"
+        },
+        {
+          "id": "cat",
+          "name": "猫",
+          "prompt": "cute domestic cat, soft fur, bright curious eyes, adorable expression, photorealistic, high detail, soft lighting\nbreed: fluffy persian cat, sleek siamese cat, round-faced british shorthair, playful ragdoll cat, elegant maine coon, orange tabby garfield cat with lazy expression, russian blue cat with silver-tipped fur; pose: curled up sleeping, stretching lazily, pouncing playfully, sitting upright alert, grooming fur; scene: cozy windowsill, sunlit garden, cluttered desk, soft blanket, wooden bookshelf; props: yarn ball, feather toy, cardboard box, ceramic food bowl, soft plush mouse; atmosphere: warm afternoon sunlight, soft morning glow, cozy indoor lighting, dreamy bokeh background, playful dynamic energy"
+        },
+        {
+          "id": "dog",
+          "name": "狗",
+          "prompt": "lovable pet dog, warm friendly expression, fluffy fur, photorealistic, high detail, soft lighting\nbreed: golden retriever, corgi with short legs, fluffy pomeranian, loyal labrador retriever, elegant poodle, intelligent border collie with black and white coat; pose: wagging tail happily, sitting obediently, running energetically, lying down resting, looking up expectantly; scene: green grassy park, cozy living room, sandy beach, forest trail, front porch; props: red ball, rope toy, dog bone, water bowl, leash; atmosphere: bright sunny day, golden hour glow, playful outdoor energy, calm indoor atmosphere, joyful dynamic motion"
+        },
+        {
+          "id": "forest",
+          "name": "晨雾森林",
+          "prompt": "misty forest, morning sunbeams through trees"
+        },
+        {
+          "id": "sunset",
+          "name": "晚霞火烧云",
+          "prompt": "dramatic sunset sky, fiery glowing clouds"
+        },
+        {
+          "id": "highway",
+          "name": "公路旅行",
+          "prompt": "open highway to the horizon, road trip scenery"
+        },
+        {
+          "id": "moon",
+          "name": "月夜星辉",
+          "prompt": "full moon night sky, starry moonlit scene"
+        },
+        {
+          "id": "camping",
+          "name": "露营篝火",
+          "prompt": "camping tent and campfire under the stars"
+        },
+        {
+          "id": "study",
+          "name": "文艺书房",
+          "prompt": "cozy book-lined study, soft reading light"
+        }
+      ]
+    },
+    {
+      "id": "palette",
+      "name": "色调",
+      "values": [
+        {
+          "id": "cool",
+          "name": "冷蓝青",
+          "prompt": "cool blue-teal color palette, cyan and deep blue tones"
+        },
+        {
+          "id": "warm",
+          "name": "暖阳橙",
+          "prompt": "warm orange and golden amber palette, sunset glow tones"
+        },
+        {
+          "id": "dark",
+          "name": "暗黑氛围",
+          "prompt": "dark moody palette, deep shadows, low-key lighting"
+        },
+        {
+          "id": "morandi",
+          "name": "低饱和莫兰迪",
+          "prompt": "muted morandi color palette, desaturated soft tones, dusty pastel"
+        },
+        {
+          "id": "neon",
+          "name": "高饱和霓虹",
+          "prompt": "vibrant neon saturated palette, electric magenta and cyan glow"
+        },
+        {
+          "id": "pastel",
+          "name": "柔和粉彩",
+          "prompt": "soft pastel palette, gentle pink and cream tones, airy"
+        },
+        {
+          "id": "monochrome",
+          "name": "黑白单色",
+          "prompt": "monochrome black and white palette, rich tonal contrast"
+        },
+        {
+          "id": "softwhite",
+          "name": "低饱和柔白",
+          "prompt": "high-key soft white palette, airy low-saturation tones"
+        }
+      ]
+    },
+    {
+      "id": "mood",
+      "name": "情绪",
+      "values": [
+        {
+          "id": "serene",
+          "name": "宁静",
+          "prompt": "serene and tranquil atmosphere, calm and peaceful mood"
+        },
+        {
+          "id": "majestic",
+          "name": "壮阔",
+          "prompt": "majestic and grand atmosphere, epic scale, awe-inspiring vista"
+        },
+        {
+          "id": "cozy",
+          "name": "温馨",
+          "prompt": "cozy warm atmosphere, intimate and welcoming mood"
+        },
+        {
+          "id": "mysterious",
+          "name": "神秘",
+          "prompt": "mysterious atmosphere, enigmatic and ethereal mood"
+        },
+        {
+          "id": "vibrant",
+          "name": "活力",
+          "prompt": "vibrant energetic atmosphere, lively and dynamic mood"
+        },
+        {
+          "id": "dreamy",
+          "name": "梦幻",
+          "prompt": "dreamy ethereal atmosphere, soft glow, surreal floating light, gentle fantasy mood"
+        },
+        {
+          "id": "healing",
+          "name": "治愈",
+          "prompt": "gentle comforting atmosphere, soft warm light, heartfelt calm joy, soothing mood"
+        },
+        {
+          "id": "melancholy",
+          "name": "忧郁",
+          "prompt": "melancholic wistful mood, quiet blue sorrow, bittersweet rain atmosphere"
+        },
+        {
+          "id": "solitude",
+          "name": "孤寂",
+          "prompt": "solitary contemplative mood, lone stillness, quiet introspection"
+        },
+        {
+          "id": "passionate",
+          "name": "热烈",
+          "prompt": "passionate intense mood, fiery dramatic energy, bold emotion"
+        },
+        {
+          "id": "story",
+          "name": "故事感",
+          "prompt": "cinematic storytelling mood, narrative atmosphere, emotional depth, film still with a story"
+        }
+      ]
+    },
+    {
+      "id": "composition",
+      "name": "构图",
+      "values": [
+        {
+          "id": "wide",
+          "name": "广角全景",
+          "prompt": "ultra-wide panoramic view, expansive horizon, deep depth of field"
+        },
+        {
+          "id": "macro",
+          "name": "微距特写",
+          "prompt": "macro close-up shot, extreme fine detail"
+        },
+        {
+          "id": "centered",
+          "name": "居中式极简",
+          "prompt": "centered minimalist composition, symmetrical balance"
+        },
+        {
+          "id": "thirds",
+          "name": "三分法",
+          "prompt": "rule of thirds composition, balanced subject placement"
+        },
+        {
+          "id": "silhouette",
+          "name": "剪影",
+          "prompt": "dramatic silhouette against glowing sky, backlit subject"
+        },
+        {
+          "id": "cinematic",
+          "name": "电影级打光",
+          "prompt": "cinematic film lighting, dramatic key light, soft rim light, professional hollywood color grading"
+        },
+        {
+          "id": "closeup",
+          "name": "人物特写",
+          "prompt": "portrait close-up, face detail, shallow depth of field"
+        },
+        {
+          "id": "aerial",
+          "name": "俯瞰航拍",
+          "prompt": "aerial top-down view, bird's-eye perspective"
+        },
+        {
+          "id": "depth",
+          "name": "纵深层次",
+          "prompt": "layered depth composition, foreground midground background layers, immersive perspective"
+        },
+        {
+          "id": "framing",
+          "name": "前景框架",
+          "prompt": "natural frame composition, foreground framing element"
+        },
+        {
+          "id": "lowangle",
+          "name": "仰视",
+          "prompt": "low-angle worm's-eye view, towering upward perspective"
+        },
+        {
+          "id": "topdown",
+          "name": "俯拍斜角",
+          "prompt": "top-down angled shot, diagonal composition"
+        }
+      ]
+    }
+  ],
+  "packs": [
+    {
+      "name": "潮酷未来",
+      "style": [
+        "neonart"
+      ],
+      "subject": [
+        "cyberpunk"
+      ],
+      "palette": [
+        "neon"
+      ],
+      "mood": [
+        "vibrant"
+      ],
+      "composition": [
+        "thirds"
+      ]
+    },
+    {
+      "name": "国风仙侠",
+      "style": [
+        "ink"
+      ],
+      "subject": [
+        "xianxia"
+      ],
+      "palette": [
+        "morandi"
+      ],
+      "mood": [
+        "serene"
+      ],
+      "composition": [
+        "wide",
+        "closeup"
+      ]
+    },
+    {
+      "name": "国漫3D",
+      "style": [
+        "donghua3d"
+      ],
+      "subject": [
+        "nextdoorgirl"
+      ],
+      "palette": [
+        "cool"
+      ],
+      "mood": [
+        "story"
+      ],
+      "composition": [
+        "closeup",
+        "thirds",
+        "cinematic"
+      ]
+    },
+    {
+      "name": "写实美女",
+      "style": [
+        "realism"
+      ],
+      "subject": [
+        "nextdoorgirl"
+      ],
+      "palette": [
+        "dark"
+      ],
+      "mood": [
+        "story"
+      ],
+      "composition": [
+        "closeup",
+        "thirds",
+        "topdown"
+      ]
+    },
+    {
+      "name": "治愈日常",
+      "style": [
+        "jpstyle"
+      ],
+      "subject": [
+        "stilllife"
+      ],
+      "palette": [
+        "softwhite"
+      ],
+      "mood": [
+        "healing"
+      ],
+      "composition": [
+        "closeup",
+        "thirds",
+        "cinematic"
+      ]
+    },
+    {
+      "name": "心如止水",
+      "style": [
+        "realism"
+      ],
+      "subject": [
+        "paradise"
+      ],
+      "palette": [
+        "cool"
+      ],
+      "mood": [
+        "serene"
+      ],
+      "composition": [
+        "centered",
+        "wide"
+      ]
+    },
+    {
+      "name": "自然风光",
+      "style": [
+        "realism"
+      ],
+      "subject": [
+        "snowmountain"
+      ],
+      "palette": [
+        "warm"
+      ],
+      "mood": [
+        "dreamy"
+      ],
+      "composition": [
+        "wide",
+        "aerial",
+        "cinematic"
+      ]
+    },
+    {
+      "name": "阳光运动",
+      "style": [
+        "film"
+      ],
+      "subject": [
+        "sport"
+      ],
+      "palette": [
+        "warm"
+      ],
+      "mood": [
+        "vibrant"
+      ],
+      "composition": [
+        "thirds"
+      ]
+    },
+    {
+      "name": "插画小品",
+      "style": [
+        "flat"
+      ],
+      "subject": [
+        "plants"
+      ],
+      "palette": [
+        "pastel"
+      ],
+      "mood": [
+        "healing"
+      ],
+      "composition": [
+        "centered"
+      ]
+    }
+  ]
+}

@@ -21,11 +21,11 @@ type deviceInfoPayload struct {
 	Type         string `json:"type"` // pc / android
 	Model        string `json:"model"`
 	Manufacturer string `json:"manufacturer"`
-	OS         string `json:"os"`
-	OSVersion  string `json:"os_version"`
-	AppVersion string `json:"app_version"`
-	ScreenW    int    `json:"screen_w"`
-	ScreenH    int    `json:"screen_h"`
+	OS           string `json:"os"`
+	OSVersion    string `json:"os_version"`
+	AppVersion   string `json:"app_version"`
+	ScreenW      int    `json:"screen_w"`
+	ScreenH      int    `json:"screen_h"`
 }
 
 // registerDevice 登记设备: 有 device_info 走属性 upsert, 否则保持旧调用(仅设备名+活跃)。
@@ -41,7 +41,7 @@ func (a *API) registerDevice(device, userID string, info *deviceInfoPayload) {
 		Device: device, UserID: userID,
 		Type: info.Type, Model: info.Model, OS: info.OS, OSVersion: info.OSVersion,
 		Manufacturer: info.Manufacturer,
-		AppVer: info.AppVersion, ScreenW: info.ScreenW, ScreenH: info.ScreenH,
+		AppVer:       info.AppVersion, ScreenW: info.ScreenW, ScreenH: info.ScreenH,
 	})
 }
 
@@ -305,7 +305,8 @@ func (a *API) handleProfile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 词条中文标签: 覆盖 profile/disliked/custom 全部已选 key(安卓即时中文显示)
-	dict := a.loadPrompts().dict() // 运行时词典: 标签与词典下发同源(新增/改名/删除即时生效)
+	pc := a.loadPrompts()
+	dict := pc.Dict() // 运行时词典: 标签与词典下发同源(新增/改名/删除即时生效)
 	labels := map[string]string{}
 	collectLabels := func(keys []string) {
 		for _, k := range keys {
@@ -337,31 +338,32 @@ func (a *API) handleProfile(w http.ResponseWriter, r *http.Request) {
 	// prompt 字段随行下发(旧客户端忽略未知字段; 功能3 客户端点避让词/本地兜底用)
 	dims := make([]map[string]any, 0, len(dict))
 	for _, d := range dict {
-		vals := make([]map[string]string, 0, len(d.Values))
+		// 只下发标签(id/中文名/free): 方向词仅服务端喂 LLM, 客户端不持有(2026-12-03 架构)
+		vals := make([]map[string]any, 0, len(d.Values))
 		for _, v := range d.Values {
-			vals = append(vals, map[string]string{"id": v.ID, "name": v.NameCN, "prompt": v.Prompt})
+			vals = append(vals, map[string]any{"id": v.ID, "name": v.NameCN, "free": v.Free})
 		}
 		dims = append(dims, map[string]any{"id": d.ID, "name": d.NameCN, "values": vals})
 	}
 	// 包覆盖: 跳过运行时词典已不存在的值(被删词条防悬挂引用)
-	out["dict"] = map[string]any{"dimensions": dims, "packs": dictPacksOf(dict)}
+	out["dict"] = map[string]any{"dimensions": dims, "packs": dictPacksOf(dict, pc.Packs)}
 
 	writeOK(w, out)
 }
 
 // dictPacksOf 风格包覆盖关系(安卓 dict 下发与看板偏好微调 covered 描边共用)。
 // covers 跳过运行时词典已不存在的值(被删词条防悬挂)。
-func dictPacksOf(dict []taxonomy.Dimension) []map[string]any {
+func dictPacksOf(dict []taxonomy.Dimension, packs []taxonomy.Pack) []map[string]any {
 	valid := map[string]bool{}
 	for _, d := range dict {
 		for _, v := range d.Values {
 			valid[d.ID+"/"+v.ID] = true
 		}
 	}
-	out := make([]map[string]any, 0, len(taxonomy.PresetPacks))
-	for _, p := range taxonomy.PresetPacks {
+	out := make([]map[string]any, 0, len(packs))
+	for _, p := range packs {
 		covers := make([]string, 0, 16)
-		for _, d := range taxonomy.Dimensions {
+		for _, d := range dict {
 			for _, v := range p.Values(d.ID) {
 				if valid[d.ID+"/"+v] {
 					covers = append(covers, d.ID+"/"+v)

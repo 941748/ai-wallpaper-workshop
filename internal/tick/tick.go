@@ -259,10 +259,10 @@ func RunOnce(ctx context.Context, env Env) error {
 
 	// ---------- 云端(唯一出图模式; 不可达也不终止: 本地备用池仍可换图) ----------
 	var (
-		cc                *cloud.Client
-		cloudOK           bool
-		cloudUnreachable  bool // Health 探测失败(网络不可达) → 结果文案用"迷路"提示, 区别于配额用尽
-		be                backend.ImageBackend
+		cc               *cloud.Client
+		cloudOK          bool
+		cloudUnreachable bool // Health 探测失败(网络不可达) → 结果文案用"迷路"提示, 区别于配额用尽
+		be               backend.ImageBackend
 	)
 	{
 		device, _ := os.Hostname()
@@ -443,33 +443,39 @@ func RunOnce(ctx context.Context, env Env) error {
 				if err != nil {
 					st.Log("tick: 云端取提示词失败(%v), 回退本地引擎", err)
 				}
-				spec = localSpec(profile, history, now, forceShake)
+				spec = localSpec(env.Dir, profile, history, now, forceShake)
 			}
 		} else {
-			spec = localSpec(profile, history, now, forceShake)
+			spec = localSpec(env.Dir, profile, history, now, forceShake)
 		}
 
-		params := backend.GenParams{
-			Positive: spec.Positive, Negative: spec.Negative,
-			Width: genW, Height: genH, Seed: spec.Seed, WorkflowID: wfID,
-		}
-		if forceShake {
-			params.Priority = "normal"
-		}
-		start := env.Now()
-		img, jid, err := generateWithRetry(ctx, be, params)
-		duration = env.Now().Sub(start).Milliseconds()
-		if err != nil {
-			if isNetworkErr(err) {
-				out.Detail = cloudLostText // 网络链路类: 委婉文案+指向重试(负责人定稿B)
-			} else {
-				out.Detail = fmt.Sprintf("出图失败: %v", err)
-			}
-			st.Log("tick: 出图失败: %v, 保留当前壁纸", err)
-			reportPrompt(env, cc, cfg, spec, genW, genH, wfID, source, duration, false)
+		if strings.TrimSpace(spec.Positive) == "" {
+			// 词典缓存缺失且云端计划失败: 本轮放弃, 绝不提交空提示词
+			st.Log("tick: 词典未就绪且云端计划失败, 本轮跳过")
+			out.Detail = cloudLostText
 		} else {
-			imgData = img
-			jobID = jid
+			params := backend.GenParams{
+				Positive: spec.Positive, Negative: spec.Negative,
+				Width: genW, Height: genH, Seed: spec.Seed, WorkflowID: wfID,
+			}
+			if forceShake {
+				params.Priority = "normal"
+			}
+			start := env.Now()
+			img, jid, err := generateWithRetry(ctx, be, params)
+			duration = env.Now().Sub(start).Milliseconds()
+			if err != nil {
+				if isNetworkErr(err) {
+					out.Detail = cloudLostText // 网络链路类: 委婉文案+指向重试(负责人定稿B)
+				} else {
+					out.Detail = fmt.Sprintf("出图失败: %v", err)
+				}
+				st.Log("tick: 出图失败: %v, 保留当前壁纸", err)
+				reportPrompt(env, cc, cfg, spec, genW, genH, wfID, source, duration, false)
+			} else {
+				imgData = img
+				jobID = jid
+			}
 		}
 	}
 	if changeOK && imgData == nil && out.Detail == "" {
@@ -600,9 +606,17 @@ func handleSatisfaction(env Env, cfg *config.Config, st *store.Store, now time.T
 
 // ---------- 出图与提示词 ----------
 
-func localSpec(profile *config.Profile, history []prompt.HistoryEntry, now time.Time, forceShake bool) prompt.Spec {
+// localSpec 本地计划兜底(云端计划失败时): 词典/包来自磁盘缓存(标签级, 服务端下发时落盘)。
+// 缓存缺失(断网首装)时 Compose 返回空 Spec, 调用方按计划失败处理、本轮跳过。
+func localSpec(dir string, profile *config.Profile, history []prompt.HistoryEntry, now time.Time, forceShake bool) prompt.Spec {
+	var opt prompt.Options
+	opt.ForceShake = forceShake
+	opt.History = history
+	if cd, err := cloud.LoadDictCache(dir); err == nil {
+		opt.Dict, opt.Packs = cd.Taxonomy()
+	}
 	rng := rand.New(rand.NewSource(now.UnixNano()))
-	spec := prompt.Compose(profile, rng, prompt.Options{ForceShake: forceShake, History: history})
+	spec := prompt.Compose(profile, rng, opt)
 	spec.ShakeTurn = forceShake
 	return spec
 }

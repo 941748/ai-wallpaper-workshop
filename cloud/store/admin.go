@@ -565,8 +565,8 @@ func (s *Store) LastJobDoneAt() (string, bool) {
 // AdminUserDevRow 用户详情: 设备行(带 last_seen)。
 type AdminUserDevRow struct {
 	Device, Type, Model, OS, OSVersion, AppVer string
-	ScreenW, ScreenH                          int
-	LastSeen                                  string
+	ScreenW, ScreenH                           int
+	LastSeen                                   string
 }
 
 // AdminUserDevices 指定用户的设备(详情抽屉用)。
