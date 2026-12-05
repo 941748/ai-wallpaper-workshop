@@ -351,12 +351,40 @@ func TestRunOnceProactivePregenPull(t *testing.T) {
 	}
 }
 
+// writeSeedDictCache 用种子构造与 /profile 下发同格式的词典缓存(本地计划兜底依赖)。
+func writeSeedDictCache(t *testing.T, dir string) {
+	t.Helper()
+	seed := taxonomy.Seed()
+	var cd cloud.Dict
+	for _, d := range seed.Dimensions {
+		dd := cloud.DictDim{ID: d.ID, Name: d.Name}
+		for _, v := range d.Values {
+			dd.Values = append(dd.Values, cloud.DictVal{ID: v.ID, Name: v.Name, Free: v.Free})
+		}
+		cd.Dimensions = append(cd.Dimensions, dd)
+	}
+	for _, p := range seed.Packs {
+		var covers []string
+		for _, dim := range []string{taxonomy.DimStyle, taxonomy.DimSubject, taxonomy.DimPalette,
+			taxonomy.DimMood, taxonomy.DimComposition} {
+			for _, val := range p.Values(dim) {
+				covers = append(covers, dim+"/"+val)
+			}
+		}
+		cd.Packs = append(cd.Packs, cloud.DictPack{Name: p.Name, Covers: covers})
+	}
+	if err := cloud.SaveDictCache(dir, &cd); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRunOnceLocalFallbackWhenLLMFails(t *testing.T) {
 	m := &mockCloud{pngData: gradientPNG(t, 1344, 768), nextFail: true}
 	m.srv = httptest.NewServer(m.handler())
 	defer m.srv.Close()
 
 	te := &testEnv{dir: t.TempDir(), now: time.Date(2026, 9, 15, 10, 0, 0, 0, time.Local)}
+	writeSeedDictCache(t, te.dir)
 	setupClient(t, m.srv.URL, te)
 	if err := RunOnce(context.Background(), te.env(m.srv.URL, m)); err != nil {
 		t.Fatal(err)

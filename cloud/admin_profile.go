@@ -44,15 +44,23 @@ func (a *API) handleAdminUserProfileSave(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if req.Packs != nil {
+		cfgPacks := a.loadPrompts().Packs
 		for _, n := range *req.Packs {
-			if taxonomy.PackByName(n) == nil {
+			found := false
+			for _, p := range cfgPacks {
+				if p.Name == n {
+					found = true
+					break
+				}
+			}
+			if !found {
 				writeFail(w, http.StatusBadRequest, "未知风格包: "+n)
 				return
 			}
 		}
 	}
 
-	dict := a.loadPrompts().dict()
+	dict := a.loadPrompts().Dict()
 	prunedW, prunedD := 0, 0
 	for k, v := range *req.Profile {
 		dim, val, ok := strings.Cut(k, "/")
@@ -111,10 +119,10 @@ func (a *API) handleAdminUserProfileSave(w http.ResponseWriter, r *http.Request)
 	a.logf("看板偏好微调 user=%s pv→%d 修剪失效: 权重%d 点踩%d 包改动=%v",
 		uid, newPv, prunedW, prunedD, req.Packs != nil)
 	writeOK(w, map[string]any{
-		"profile_version":  newPv,
-		"pruned_weights":   prunedW,
-		"pruned_disliked":  prunedD,
-		"weights_remaining": len(*req.Profile),
+		"profile_version":    newPv,
+		"pruned_weights":     prunedW,
+		"pruned_disliked":    prunedD,
+		"weights_remaining":  len(*req.Profile),
 		"disliked_remaining": len(dis),
 	})
 }

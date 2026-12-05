@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"wallpaper/internal/taxonomy"
 )
 
 // doPromptsReq 经测试服务器发请求(token 走 query)。
@@ -58,7 +60,6 @@ func TestAdminPromptsEndpoints(t *testing.T) {
 			SystemSource string `json:"system_source"`
 			Entries      []struct {
 				Dim, ID, Status string
-				Removed         bool
 			} `json:"entries"`
 			Status string `json:"status"`
 		} `json:"data"`
@@ -66,38 +67,49 @@ func TestAdminPromptsEndpoints(t *testing.T) {
 	if err := json.Unmarshal(raw, &env); err != nil {
 		t.Fatal(err)
 	}
-	if !env.Success || env.Data.SystemSource != "builtin" {
-		t.Fatalf("初始应内置: %s", raw)
+	// 无文件 → 种子默认(全量真源)
+	if !env.Success || env.Data.SystemSource != "seed" {
+		t.Fatalf("初始应种子默认: %s", raw)
 	}
 	if len(env.Data.Entries) == 0 {
 		t.Fatal("entries 不应为空")
 	}
 
-	// POST 非法: 新增词条缺 dim
-	bad := promptsConf{Values: map[string]promptValueOverride{
-		"newsubj1": {Name: "新", Prompt: "p"},
-	}}
+	// POST 非法: 空词典
+	bad := promptsConf{}
 	code, raw = doPromptsReq(t, ts, "POST", "/api/v1/admin/prompts?token=adm-test", bad)
 	if code != http.StatusBadRequest {
-		t.Fatalf("缺dim应400: %d %s", code, raw)
+		t.Fatalf("空词典应400: %d %s", code, raw)
 	}
 
-	// POST 非法: removed 含非内置
-	bad2 := promptsConf{Removed: []string{"no-such-id"}}
+	// POST 非法: 风格包违反单值骨架(风格 2 个)
+	bad2 := cloneSeedForTest()
+	bad2.Packs[0].Style = []string{"ink", "realism"}
 	code, _ = doPromptsReq(t, ts, "POST", "/api/v1/admin/prompts?token=adm-test", bad2)
 	if code != http.StatusBadRequest {
-		t.Fatalf("removed非内置应400: %d", code)
+		t.Fatalf("包骨架违规应400: %d", code)
 	}
 
-	// POST 合法: 覆盖 cat prompt + 新增词条
-	menu := "scene: test"
-	good := promptsConf{
-		SystemPrompt: "外置系统词测试",
-		Values: map[string]promptValueOverride{
-			"cat":      {Prompt: "cat prompt v2"},
-			"newsubj1": {Dim: "subject", Name: "新题材", Prompt: "new entry prompt", Menu: &menu},
-		},
-		Removed: []string{"dog"},
+	// POST 合法: 以种子为底 —— 改 cat 方向词、新增词条、删 dog
+	good := cloneSeedForTest()
+	good.SystemPrompt = "外置系统词测试"
+	for i := range good.Dimensions {
+		d := &good.Dimensions[i]
+		if d.ID == "subject" {
+			kept := d.Values[:0]
+			for _, v := range d.Values {
+				if v.ID == "dog" {
+					continue
+				}
+				if v.ID == "cat" {
+					v.Prompt = "cat prompt v2"
+				}
+				kept = append(kept, v)
+			}
+			d.Values = append(kept, taxonomy.FileVal{
+				ID: "newsubj1", Name: "新题材", Prompt: "new entry prompt", Free: true,
+			})
+		}
 	}
 	code, raw = doPromptsReq(t, ts, "POST", "/api/v1/admin/prompts?token=adm-test", good)
 	if code != http.StatusOK {
@@ -113,8 +125,28 @@ func TestAdminPromptsEndpoints(t *testing.T) {
 	if err := json.Unmarshal(rawFile, &onDisk); err != nil {
 		t.Fatalf("落盘 JSON 非法: %v", err)
 	}
-	if onDisk.SystemPrompt != "外置系统词测试" || onDisk.Values["newsubj1"].Dim != "subject" {
-		t.Fatalf("落盘内容不符: %+v", onDisk)
+	if onDisk.SystemPrompt != "外置系统词测试" {
+		t.Fatalf("系统词未落盘: %+v", onDisk.SystemPrompt)
+	}
+	foundNew := false
+	for _, d := range onDisk.Dimensions {
+		if d.ID != "subject" {
+			continue
+		}
+		for _, v := range d.Values {
+			if v.ID == "newsubj1" {
+				foundNew = v.Name == "新题材" && v.Free
+			}
+			if v.ID == "dog" {
+				t.Fatal("dog 应已删除")
+			}
+			if v.ID == "cat" && v.Prompt != "cat prompt v2" {
+				t.Fatalf("cat 方向词未落盘: %s", v.Prompt)
+			}
+		}
+	}
+	if !foundNew {
+		t.Fatal("新增词条未落盘")
 	}
 
 	// 保存后 GET 反映新状态

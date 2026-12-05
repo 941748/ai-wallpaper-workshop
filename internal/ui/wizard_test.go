@@ -56,17 +56,30 @@ func TestSurveyEqual(t *testing.T) {
 	}
 }
 
+func seedDims() []taxonomy.Dimension { return taxonomy.Seed().Dict() }
+func seedPacks() []taxonomy.Pack     { return taxonomy.Seed().Packs }
+
+func testPackByName(name string) *taxonomy.Pack {
+	ps := seedPacks()
+	for i := range ps {
+		if ps[i].Name == name {
+			return &ps[i]
+		}
+	}
+	return nil
+}
+
 func TestPresetPacksTemplate(t *testing.T) {
-	if len(taxonomy.PresetPacks) != 9 {
-		t.Fatalf("风格包数量 %d, 应为 9(2026-11-10 定稿)", len(taxonomy.PresetPacks))
+	if len(seedPacks()) != 9 {
+		t.Fatalf("风格包数量 %d, 应为 9(2026-11-10 定稿)", len(seedPacks()))
 	}
 	seen := map[string]bool{}
-	for _, pack := range taxonomy.PresetPacks {
+	for _, pack := range seedPacks() {
 		if seen[pack.Name] {
 			t.Errorf("风格包名重复 %q", pack.Name)
 		}
 		seen[pack.Name] = true
-		if taxonomy.PackByName(pack.Name) == nil {
+		if testPackByName(pack.Name) == nil {
 			t.Errorf("PackByName 找不到 %q", pack.Name)
 		}
 		checks := []struct {
@@ -91,7 +104,7 @@ func TestPresetPacksTemplate(t *testing.T) {
 				t.Errorf("风格包 %s Values(%s) 与字段不一致", pack.Name, c.dim)
 			}
 			for _, v := range c.vals {
-				if taxonomy.ValueOf(c.dim, v) == nil {
+				if taxonomy.ValueOfIn(seedDims(), c.dim, v) == nil {
 					t.Errorf("风格包 %s 含非法词条 %s/%s", pack.Name, c.dim, v)
 				}
 			}
@@ -107,11 +120,11 @@ func TestPresetPacksTemplate(t *testing.T) {
 
 // TestPackValuesAccessor 校验 Pack.Values 维度映射与未知维度兜底。
 func TestPackValuesAccessor(t *testing.T) {
-	p := taxonomy.PresetPacks[0]
+	p := seedPacks()[0]
 	if len(p.Values(taxonomy.DimStyle)) == 0 || p.Values("nope") != nil {
 		t.Error("Values 维度映射异常")
 	}
-	if taxonomy.PackByName("不存在的包") != nil {
+	if testPackByName("不存在的包") != nil {
 		t.Error("未知包名应返回 nil")
 	}
 }
@@ -140,14 +153,23 @@ func TestDictToSurvey(t *testing.T) {
 	}
 }
 
-// TestSurveyDictLocalFallback 无云端客户端(断网兜底)时回退本地词典。
-func TestSurveyDictLocalFallback(t *testing.T) {
-	dims, packs := surveyDict(nil)
-	if len(dims) != len(taxonomy.Dimensions) {
-		t.Fatalf("本地回退维度数 %d, want %d", len(dims), len(taxonomy.Dimensions))
+// TestSurveyDictCacheFallback 无云端客户端时回退磁盘缓存; 断网首装(无缓存)返回 nil。
+func TestSurveyDictCacheFallback(t *testing.T) {
+	dir := t.TempDir()
+	if d := surveyDict(nil, dir); d != nil {
+		t.Fatalf("无缓存应返回 nil, got %d dims", len(d.Dimensions))
 	}
-	if len(packs) != len(taxonomy.PresetPacks) {
-		t.Fatalf("本地回退包数 %d, want %d", len(packs), len(taxonomy.PresetPacks))
+	cd := &cloud.Dict{
+		Dimensions: []cloud.DictDim{{ID: "style", Name: "风格",
+			Values: []cloud.DictVal{{ID: "ink", Name: "水墨国风"}}}},
+		Packs: []cloud.DictPack{{Name: "包A", Covers: []string{"style/ink"}}},
+	}
+	if err := cloud.SaveDictCache(dir, cd); err != nil {
+		t.Fatal(err)
+	}
+	d := surveyDict(nil, dir)
+	if d == nil || len(d.Dimensions) != 1 || d.Dimensions[0].Values[0].ID != "ink" {
+		t.Fatalf("缓存回退失败: %+v", d)
 	}
 }
 
@@ -193,15 +215,15 @@ func TestSurveyCounts(t *testing.T) {
 
 // TestFocusSummary 校验"重点出图"摘要: 无喜欢项为空, 有则含前导文案。
 func TestFocusSummary(t *testing.T) {
-	if got := focusSummary(map[string]survey.Attitude{}); got != "" {
+	if got := focusSummary(map[string]survey.Attitude{}, seedDims()); got != "" {
 		t.Errorf("无喜欢项应为空串, got %q", got)
 	}
-	d0, d1 := taxonomy.Dimensions[0], taxonomy.Dimensions[1]
+	d0, d1 := seedDims()[0], seedDims()[1]
 	answers := map[string]survey.Attitude{
 		config.Key(d0.ID, d0.Values[0].ID): survey.Like,
 		config.Key(d1.ID, d1.Values[0].ID): survey.Like,
 	}
-	got := focusSummary(answers)
+	got := focusSummary(answers, seedDims())
 	if !strings.Contains(got, "将重点出图") {
 		t.Errorf("有喜欢项摘要应含前导文案, got %q", got)
 	}
@@ -212,13 +234,13 @@ func TestFocusSummary(t *testing.T) {
 
 // TestSurveyRecapText 校验完成页回显: 恒含包摘要; 有喜欢项按维度分组。
 func TestSurveyRecapText(t *testing.T) {
-	got := surveyRecapNames(map[string]survey.Attitude{}, nil)
+	got := surveyRecapNames(map[string]survey.Attitude{}, nil, seedDims())
 	if !strings.Contains(got, "未选") {
 		t.Errorf("无包无喜欢应回显未选状态, got %q", got)
 	}
-	d0 := taxonomy.Dimensions[0]
+	d0 := seedDims()[0]
 	answers := map[string]survey.Attitude{config.Key(d0.ID, d0.Values[0].ID): survey.Like}
-	got = surveyRecapNames(answers, []string{defaultPackName})
+	got = surveyRecapNames(answers, []string{defaultPackName}, seedDims())
 	if !strings.Contains(got, defaultPackName) || !strings.Contains(got, "额外微调") || !strings.Contains(got, d0.NameCN) {
 		t.Errorf("回显应含包名/微调分组/维度名, got %q", got)
 	}
@@ -238,12 +260,12 @@ func TestPackSummary(t *testing.T) {
 // TestAnswersFromProfile 校验画像反推: 结构覆盖全部维度词条, 高/低权重映射到喜欢/讨厌。
 func TestAnswersFromProfile(t *testing.T) {
 	p := config.NewProfile()
-	d0 := taxonomy.Dimensions[0]
+	d0 := seedDims()[0]
 	p.Set(d0.ID, d0.Values[0].ID, 0.9) // → 喜欢
 	p.Set(d0.ID, d0.Values[1].ID, 0.0) // → 讨厌
-	answers := answersFromProfile(p)
+	answers := answersFromProfile(p, seedDims())
 	total := 0
-	for _, d := range taxonomy.Dimensions {
+	for _, d := range seedDims() {
 		total += len(d.Values)
 	}
 	if len(answers) != total {
@@ -260,7 +282,7 @@ func TestAnswersFromProfile(t *testing.T) {
 // TestInitSelectedPacks 校验初始选中包四分支: 全新用户默认包 / 显式选择 / 旧档推断 / 显式清空不推断。
 func TestInitSelectedPacks(t *testing.T) {
 	// 1) 全新用户(nil 画像) → 默认包
-	sel := initSelectedPacks(nil)
+	sel := initSelectedPacks(nil, seedPacks())
 	if !sel[defaultPackName] || len(sel) != 1 {
 		t.Errorf("nil 画像应仅预选默认包, got %v", sel)
 	}
@@ -268,7 +290,7 @@ func TestInitSelectedPacks(t *testing.T) {
 	// 2) 显式选择 → 原样采用(含失效包名过滤)
 	p := config.NewProfile()
 	p.Packs = []string{"潮酷未来", "不存在的包", defaultPackName}
-	sel = initSelectedPacks(p)
+	sel = initSelectedPacks(p, seedPacks())
 	if !sel["潮酷未来"] || !sel[defaultPackName] || len(sel) != 2 {
 		t.Errorf("显式选择应被采用并过滤失效名, got %v", sel)
 	}
@@ -276,27 +298,27 @@ func TestInitSelectedPacks(t *testing.T) {
 	// 3) 旧档(packs=nil)且有喜欢 → 按权重推断(整包喜欢 → 推出该包)
 	p = config.NewProfile()
 	var target *taxonomy.Pack
-	for i := range taxonomy.PresetPacks {
-		if taxonomy.PresetPacks[i].Name == defaultPackName {
-			target = &taxonomy.PresetPacks[i]
+	for i := range seedPacks() {
+		if seedPacks()[i].Name == defaultPackName {
+			target = &seedPacks()[i]
 		}
 	}
 	if target == nil {
 		t.Fatal("找不到默认包")
 	}
-	for _, d := range taxonomy.Dimensions {
+	for _, d := range seedDims() {
 		for _, v := range target.Values(d.ID) {
 			p.Set(d.ID, v, survey.LikeWeight)
 		}
 	}
-	sel = initSelectedPacks(p)
+	sel = initSelectedPacks(p, seedPacks())
 	if !sel[defaultPackName] {
 		t.Errorf("旧档整包喜欢应推断出 %q, got %v", defaultPackName, sel)
 	}
 
 	// 4) 显式清空(空数组) → 不推断, 即使权重与整包一致
 	p.Packs = []string{}
-	sel = initSelectedPacks(p)
+	sel = initSelectedPacks(p, seedPacks())
 	if len(sel) != 0 {
 		t.Errorf("显式清空不应推断, got %v", sel)
 	}
@@ -304,14 +326,14 @@ func TestInitSelectedPacks(t *testing.T) {
 
 // TestSelectedPackNamesOrder 校验落盘包名顺序与非 nil 契约。
 func TestSelectedPackNamesOrder(t *testing.T) {
-	names := selectedPackNames(map[string]bool{defaultPackName: true, "潮酷未来": true})
+	names := selectedPackNames(map[string]bool{defaultPackName: true, "潮酷未来": true}, seedPacks())
 	if names == nil || len(names) != 2 {
 		t.Fatalf("应返回 2 个包名且非 nil, got %v", names)
 	}
 	if names[0] != "潮酷未来" { // 界面顺序: 潮酷未来在治愈日常之前
 		t.Errorf("应按定稿顺序返回, got %v", names)
 	}
-	if empty := selectedPackNames(map[string]bool{}); empty == nil || len(empty) != 0 {
+	if empty := selectedPackNames(map[string]bool{}, seedPacks()); empty == nil || len(empty) != 0 {
 		t.Errorf("空选中应返回非 nil 空切片, got %v", empty)
 	}
 }

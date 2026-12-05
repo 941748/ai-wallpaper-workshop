@@ -1,7 +1,8 @@
-// 看板「提示词」页签后端: 结构化读写 prompts.json(编辑器专用, 不暴露裸 JSON)。
+// 看板「提示词」页签后端: 结构化读写 prompts.json(全量真源, 编辑器专用, 不暴露裸 JSON)。
 // GET  返回编辑器全量视图(词条状态/引用风险/备份列表); POST 保存整份配置
 // (校验 → 自动备份 → 原子写 → 热生效, 与 manifest 同模式)。
-// 保存确认在前端做(系统词 diff / 词条摘要 / 删除引用风险), 服务端只做合法性校验。
+// 2026-12-03 架构: 单字段方向词(素材库已并入), 风格包随整份配置增删改查;
+// 删除词条=从 dimensions 移除(恢复走备份回滚), 旧 removed 软删随格式迁移退役。
 package main
 
 import (
@@ -22,10 +23,9 @@ import (
 var (
 	prIDRe      = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,39}$`)
 	prBackupRe  = regexp.MustCompile(`^prompts-\d{10,}\.json$`)
-	prBackupsN  = 10 // 备份保留份数
-	prMaxPrompt = 4096
-	prMaxMenu   = 8192
-	prMaxSys    = 16384
+	prBackupsN  = 10    // 备份保留份数
+	prMaxPrompt = 16384 // 单词条方向词上限(含并入的素材段)
+	prMaxSys    = 16384 // 系统提示词上限
 )
 
 // ---------- GET: 编辑器视图 ----------
@@ -35,9 +35,8 @@ type prEntry struct {
 	ID       string   `json:"id"`
 	Name     string   `json:"name"`
 	Prompt   string   `json:"prompt"`
-	Menu     string   `json:"menu,omitempty"`
-	Status   string   `json:"status"`           // builtin | changed | added
-	Removed  bool     `json:"removed,omitempty"` // 已软删(展示在已删除区)
+	Free     bool     `json:"free,omitempty"`
+	Status   string   `json:"status"` // same | changed | added
 	PackRefs []string `json:"pack_refs,omitempty"`
 	UserRefs int      `json:"user_refs,omitempty"`
 }
@@ -48,20 +47,20 @@ type prBackup struct {
 }
 
 type prView struct {
-	SystemPrompt string       `json:"system_prompt"` // 当前生效值(外置或内置)
-	SystemSource string       `json:"system_source"` // file | builtin
-	Dims         []map[string]string `json:"dims"`  // [{id,name}] 5 维中文名(编辑器下拉)
-	Entries      []prEntry    `json:"entries"`       // 运行时词典全部词条(含 removed 标记)
-	Backups      []prBackup   `json:"backups"`
-	Status       string       `json:"status"` // promptsConfStatus 摘要
-	Raw          promptsConf  `json:"raw"`    // 文件原始配置(编辑器工作副本, 保存时整份回传)
+	SystemPrompt string              `json:"system_prompt"` // 当前生效值(文件自定义或种子默认)
+	SystemSource string              `json:"system_source"` // file | seed
+	Dims         []map[string]string `json:"dims"`          // [{id,name}] 5 维中文名(编辑器下拉)
+	Entries      []prEntry           `json:"entries"`       // 运行时词典全部词条
+	Backups      []prBackup          `json:"backups"`
+	Status       string              `json:"status"` // promptsConfStatus 摘要
+	Raw          promptsConf         `json:"raw"`    // 文件原始配置(编辑器工作副本, 保存时整份回传)
 }
 
-// builtinValueIndex 内置词条反查: id -> (dimID, value)。
-func builtinValueIndex() (map[string]string, map[string]taxonomy.Value) {
+// seedIndex 种子词条索引: id -> (dimID, value)。状态徽标"同默认/已改"的对照基准。
+func seedIndex() (map[string]string, map[string]taxonomy.FileVal) {
 	dimOf := map[string]string{}
-	vals := map[string]taxonomy.Value{}
-	for _, d := range taxonomy.Dimensions {
+	vals := map[string]taxonomy.FileVal{}
+	for _, d := range taxonomy.Seed().Dimensions {
 		for _, v := range d.Values {
 			dimOf[v.ID] = d.ID
 			vals[v.ID] = v
@@ -102,12 +101,11 @@ func (a *API) userRefCount() map[string]int {
 	return out
 }
 
-// packRefCount 反查: "dim/id" -> 引用它的风格包名列表。
-func packRefCount() map[string][]string {
+// packRefCount 反查: "dim/id" -> 引用它的风格包名列表(配置包为准)。
+func packRefCount(packs []taxonomy.Pack, dict []taxonomy.Dimension) map[string][]string {
 	out := map[string][]string{}
-	for i := range taxonomy.PresetPacks {
-		p := &taxonomy.PresetPacks[i]
-		for _, d := range taxonomy.Dimensions {
+	for _, p := range packs {
+		for _, d := range dict {
 			for _, v := range p.Values(d.ID) {
 				k := d.ID + "/" + v
 				out[k] = append(out[k], p.Name)
@@ -119,67 +117,41 @@ func packRefCount() map[string][]string {
 
 func (a *API) buildPromptsView() prView {
 	pc := a.loadPrompts()
-	dict := pc.dict()
-	dimOf, builtinVals := builtinValueIndex()
+	dict := pc.Dict()
+	_, seedVals := seedIndex()
 	refs := a.userRefCount()
-	packs := packRefCount()
-
-	removedSet := map[string]bool{}
-	for _, id := range pc.Removed {
-		removedSet[id] = true
-	}
+	packs := packRefCount(pc.Packs, dict)
 
 	view := prView{
-		SystemSource: "builtin",
-		SystemPrompt: builtinSystemPrompt(),
+		SystemSource: "seed",
+		SystemPrompt: systemPromptText(pc),
 		Status:       a.promptsConfStatus(),
 	}
-	for _, d := range taxonomy.Dimensions {
-		view.Dims = append(view.Dims, map[string]string{"id": d.ID, "name": d.NameCN})
-	}
-	if pc.SystemPrompt != "" {
+	if pc.SystemPrompt != "" && pc.SystemPrompt != taxonomy.Seed().SystemPrompt {
 		view.SystemSource = "file"
-		view.SystemPrompt = pc.SystemPrompt
+	}
+	for _, d := range pc.Dimensions {
+		view.Dims = append(view.Dims, map[string]string{"id": d.ID, "name": d.Name})
 	}
 
 	for _, d := range dict {
 		for _, v := range d.Values {
 			e := prEntry{
 				Dim: d.ID, ID: v.ID, Name: v.NameCN,
-				Prompt: v.Prompt, Menu: v.Menu,
-				Removed:  removedSet[v.ID],
+				Prompt: v.Prompt, Free: v.Free,
 				PackRefs: packs[d.ID+"/"+v.ID],
 				UserRefs: refs[d.ID+"/"+v.ID],
 			}
-			bv, isBuiltin := builtinVals[v.ID]
+			sv, inSeed := seedVals[v.ID]
 			switch {
-			case !isBuiltin:
+			case !inSeed:
 				e.Status = "added"
-			case v.Prompt != bv.Prompt || v.Menu != bv.Menu || v.NameCN != bv.NameCN:
+			case v.Prompt != sv.Prompt || v.NameCN != sv.Name:
 				e.Status = "changed"
 			default:
-				e.Status = "builtin"
+				e.Status = "same"
 			}
 			view.Entries = append(view.Entries, e)
-		}
-	}
-	// removed 里已不在词典的(理论不应出现)兜底展示
-	for _, id := range pc.Removed {
-		if bv, ok := builtinVals[id]; ok {
-			found := false
-			for _, e := range view.Entries {
-				if e.ID == id {
-					found = true
-					break
-				}
-			}
-			if !found {
-				view.Entries = append(view.Entries, prEntry{
-					Dim: dimOf[id], ID: id, Name: bv.NameCN, Prompt: bv.Prompt,
-					Menu: bv.Menu, Status: "builtin", Removed: true,
-					PackRefs: packs[dimOf[id]+"/"+id], UserRefs: refs[dimOf[id]+"/"+id],
-				})
-			}
 		}
 	}
 	sort.Slice(view.Entries, func(i, j int) bool {
@@ -268,83 +240,93 @@ func validatePrompts(c promptsConf) error {
 	if len(c.SystemPrompt) > prMaxSys {
 		return fmt.Errorf("系统提示词过长(%d>%d字符)", len(c.SystemPrompt), prMaxSys)
 	}
-	if len(c.Values) > 500 {
-		return fmt.Errorf("词条数超限(%d>500)", len(c.Values))
+	if len(c.Dimensions) == 0 {
+		return fmt.Errorf("词典不能为空(至少保留 5 个维度)")
 	}
-	if len(c.Removed) > 300 {
-		return fmt.Errorf("删除数超限(%d>300)", len(c.Removed))
+	validDim := map[string]bool{
+		taxonomy.DimStyle: true, taxonomy.DimSubject: true, taxonomy.DimPalette: true,
+		taxonomy.DimMood: true, taxonomy.DimComposition: true,
 	}
-	_, builtinVals := builtinValueIndex()
-	validDim := map[string]bool{}
-	for _, d := range taxonomy.Dimensions {
-		validDim[d.ID] = true
-	}
-	removed := map[string]bool{}
-	for _, id := range c.Removed {
-		if _, ok := builtinVals[id]; !ok {
-			return fmt.Errorf("removed 含非内置词条: %q(只能删除内置词条)", id)
+	seenID := map[string]bool{}
+	total := 0
+	dimHas := map[string]bool{}
+	for _, d := range c.Dimensions {
+		if !validDim[d.ID] {
+			return fmt.Errorf("非法维度: %q", d.ID)
 		}
-		removed[id] = true
-	}
-	for id, ov := range c.Values {
-		if !prIDRe.MatchString(id) {
-			return fmt.Errorf("非法词条 ID: %q(小写字母开头, 可含数字/_/-, ≤40)", id)
+		if dimHas[d.ID] {
+			return fmt.Errorf("维度重复: %q", d.ID)
 		}
-		if len(ov.Prompt) > prMaxPrompt {
-			return fmt.Errorf("词条 %s 的 prompt 过长(%d>%d)", id, len(ov.Prompt), prMaxPrompt)
-		}
-		if ov.Menu != nil && len(*ov.Menu) > prMaxMenu {
-			return fmt.Errorf("词条 %s 的 menu 过长(%d>%d)", id, len(*ov.Menu), prMaxMenu)
-		}
-		if _, isBuiltin := builtinVals[id]; isBuiltin {
-			if ov.Name != "" && len([]rune(ov.Name)) > 40 {
-				return fmt.Errorf("词条 %s 中文名过长", id)
+		dimHas[d.ID] = true
+		for _, v := range d.Values {
+			total++
+			if total > 500 {
+				return fmt.Errorf("词条数超限(>500)")
 			}
-			continue
+			if !prIDRe.MatchString(v.ID) {
+				return fmt.Errorf("非法词条 ID: %q(小写字母开头, 可含数字/_/-, ≤40)", v.ID)
+			}
+			if seenID[v.ID] {
+				return fmt.Errorf("词条 ID 重复: %q(跨维唯一)", v.ID)
+			}
+			seenID[v.ID] = true
+			if len(v.Prompt) == 0 || strings.TrimSpace(v.Prompt) == "" {
+				return fmt.Errorf("词条 %s 缺少方向词", v.ID)
+			}
+			if len(v.Prompt) > prMaxPrompt {
+				return fmt.Errorf("词条 %s 的方向词过长(%d>%d)", v.ID, len(v.Prompt), prMaxPrompt)
+			}
+			if strings.TrimSpace(v.Name) == "" || len([]rune(v.Name)) > 40 {
+				return fmt.Errorf("词条 %s 需要 1~40 字中文名", v.ID)
+			}
 		}
-		// 新增词条: 必须带 dim + name + prompt
-		if !validDim[ov.Dim] {
-			return fmt.Errorf("新增词条 %s 缺少有效维度(dim)", id)
+	}
+	for _, d := range []string{taxonomy.DimStyle, taxonomy.DimSubject, taxonomy.DimPalette,
+		taxonomy.DimMood, taxonomy.DimComposition} {
+		if !dimHas[d] {
+			return fmt.Errorf("缺少维度: %q", d)
 		}
-		if strings.TrimSpace(ov.Name) == "" || len([]rune(ov.Name)) > 40 {
-			return fmt.Errorf("新增词条 %s 需要 1~40 字中文名", id)
+	}
+	// 风格包: 单值骨架(风格/题材/色调/情绪各 1, 构图 1~3; 2026-11-27 定稿) + 引用必须存在
+	if len(c.Packs) > 50 {
+		return fmt.Errorf("风格包数超限(>50)")
+	}
+	packNames := map[string]bool{}
+	for _, p := range c.Packs {
+		name := strings.TrimSpace(p.Name)
+		if name == "" || len([]rune(name)) > 40 {
+			return fmt.Errorf("风格包需要 1~40 字名称")
 		}
-		if strings.TrimSpace(ov.Prompt) == "" {
-			return fmt.Errorf("新增词条 %s 缺少 prompt", id)
+		if packNames[name] {
+			return fmt.Errorf("风格包名重复: %q", name)
 		}
-		if removed[id] {
-			return fmt.Errorf("词条 %s 已在删除列表, 不能同时新增", id)
+		packNames[name] = true
+		for dimID, vals := range map[string][]string{
+			taxonomy.DimStyle: p.Style, taxonomy.DimSubject: p.Subject,
+			taxonomy.DimPalette: p.Palette, taxonomy.DimMood: p.Mood,
+			taxonomy.DimComposition: p.Composition,
+		} {
+			lo, hi := 1, 1
+			if dimID == taxonomy.DimComposition {
+				lo, hi = 1, 3
+			}
+			if len(vals) < lo || len(vals) > hi {
+				return fmt.Errorf("风格包「%s」%s 需 %d~%d 个词条", name, dimID, lo, hi)
+			}
+			for _, v := range vals {
+				if !seenID[v] {
+					return fmt.Errorf("风格包「%s」引用了不存在的词条: %q", name, v)
+				}
+			}
 		}
 	}
 	return nil
 }
 
-// normalizePrompts 保存前归一化: 与内置完全一致的覆盖剥除(保持文件干净、徽标"同内置"诚实);
-// 系统词与内置一致时清空外置。
+// normalizePrompts 保存前归一化: 系统词与种子默认一致时清空(保持文件干净、状态徽标诚实)。
 func normalizePrompts(c *promptsConf) {
-	if c.SystemPrompt != "" && c.SystemPrompt == builtinSystemPrompt() {
+	if c.SystemPrompt != "" && c.SystemPrompt == taxonomy.Seed().SystemPrompt {
 		c.SystemPrompt = ""
-	}
-	_, builtinVals := builtinValueIndex()
-	for id, ov := range c.Values {
-		bv, isBuiltin := builtinVals[id]
-		if !isBuiltin {
-			continue
-		}
-		if ov.Prompt == bv.Prompt {
-			ov.Prompt = ""
-		}
-		if ov.Menu != nil && *ov.Menu == bv.Menu {
-			ov.Menu = nil
-		}
-		if ov.Name == "" || ov.Name == bv.NameCN {
-			ov.Name = ""
-		}
-		if ov.Prompt == "" && ov.Menu == nil && ov.Name == "" {
-			delete(c.Values, id) // 无有效差异 → 整条剥除
-			continue
-		}
-		c.Values[id] = ov
 	}
 }
 
@@ -360,18 +342,18 @@ func (a *API) handleAdminPromptsGet(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleAdminPromptsSave POST /api/v1/admin/prompts
-// body = 整份配置 {system_prompt, values, removed}; 服务端校验+备份+原子写, 响应新视图。
+// body = 整份全量配置 {system_prompt, dimensions, packs}; 服务端校验+备份+原子写, 响应新视图。
 func (a *API) handleAdminPromptsSave(w http.ResponseWriter, r *http.Request) {
 	if a.adminToken == "" || r.URL.Query().Get("token") != a.adminToken {
 		http.NotFound(w, r)
 		return
 	}
 	var c promptsConf
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&c); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&c); err != nil {
 		writeFail(w, http.StatusBadRequest, "请求体不是合法 JSON")
 		return
 	}
-	normalizePrompts(&c) // 先剥离与内置一致的无差异覆盖, 再校验
+	normalizePrompts(&c)
 	if err := validatePrompts(c); err != nil {
 		writeFail(w, http.StatusBadRequest, err.Error())
 		return
@@ -380,12 +362,13 @@ func (a *API) handleAdminPromptsSave(w http.ResponseWriter, r *http.Request) {
 		writeFail(w, http.StatusInternalServerError, "写入失败: "+err.Error())
 		return
 	}
-	a.logf("prompts.json 已保存(词条%d 删除%d 系统词%d字)",
-		len(c.Values), len(c.Removed), len(c.SystemPrompt))
+	a.logf("prompts.json 已保存(词条%d 包%d 系统词%d字)",
+		countVals(c), len(c.Packs), len(c.SystemPrompt))
 	writeOK(w, a.buildPromptsView())
 }
 
 // handleAdminPromptsRollback POST /api/v1/admin/prompts/rollback {file}
+// 备份可能是旧覆盖式格式(迁移期产生) → 先迁移为全量格式再落盘。
 func (a *API) handleAdminPromptsRollback(w http.ResponseWriter, r *http.Request) {
 	if a.adminToken == "" || r.URL.Query().Get("token") != a.adminToken {
 		http.NotFound(w, r)
@@ -407,9 +390,24 @@ func (a *API) handleAdminPromptsRollback(w http.ResponseWriter, r *http.Request)
 		writeFail(w, http.StatusNotFound, "备份不存在")
 		return
 	}
+	var probe map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &probe); err != nil {
+		writeFail(w, http.StatusBadRequest, "备份内容不是合法 JSON")
+		return
+	}
+	if _, old := probe["values"]; old {
+		// 旧格式备份: 迁移(内部会备份当前文件并写回全量格式)
+		if err := a.savePrompts(a.migrateOldPromptsNoWrite(raw)); err != nil {
+			writeFail(w, http.StatusInternalServerError, "写入失败: "+err.Error())
+			return
+		}
+		a.logf("prompts.json 已回滚到 %s(旧格式, 已迁移为全量)", body.File)
+		writeOK(w, a.buildPromptsView())
+		return
+	}
 	var c promptsConf
-	if err := json.Unmarshal(raw, &c); err != nil {
-		writeFail(w, http.StatusBadRequest, "备份内容不是合法 prompts.json")
+	if err := json.Unmarshal(raw, &c); err != nil || len(c.Dimensions) == 0 {
+		writeFail(w, http.StatusBadRequest, "备份内容不是有效的全量 prompts.json")
 		return
 	}
 	if err := a.savePrompts(c); err != nil { // save 内部会先备份当前(再覆盖不丢)

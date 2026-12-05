@@ -370,8 +370,8 @@ func TestHistoryFav(t *testing.T) {
 	}
 
 	type item struct {
-		JobID    string `json:"job_id"`
-		Fav      bool   `json:"fav"`
+		JobID string `json:"job_id"`
+		Fav   bool   `json:"fav"`
 	}
 	list := func(query string) []item {
 		t.Helper()

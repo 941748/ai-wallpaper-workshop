@@ -123,15 +123,15 @@ func (a *API) handleAgentClaim(w http.ResponseWriter, r *http.Request) {
 	a.logf("代理领任务 job=%s kind=%s 物理%dx%d wf=%s",
 		job.JobID, job.Kind, job.Width, job.Height, job.WorkflowID)
 	writeOK(w, map[string]any{"task": map[string]any{
-		"job_id":       job.JobID,
-		"kind":         job.Kind,
-		"positive":     job.Positive,
-		"negative":     job.Negative,
-		"width":        job.Width,
-		"height":       job.Height,
-		"seed":         job.Seed,
-		"workflow_id":  job.WorkflowID,
-		"oss_key":      ossKey, // 服务端算键(物理尺寸), 代理只负责传到位
+		"job_id":      job.JobID,
+		"kind":        job.Kind,
+		"positive":    job.Positive,
+		"negative":    job.Negative,
+		"width":       job.Width,
+		"height":      job.Height,
+		"seed":        job.Seed,
+		"workflow_id": job.WorkflowID,
+		"oss_key":     ossKey, // 服务端算键(物理尺寸), 代理只负责传到位
 	}})
 }
 

@@ -26,9 +26,10 @@ const (
 )
 
 // Apply 把问卷答案映射为画像权重并合入 p(就地修改并返回)。
-// 答案键为 config.Key(dim,val); 答过的项按三态取值, 未答的项按中立 0.3;
-// 未知键忽略; 画像版本 +1。
-func Apply(p *config.Profile, answers map[string]Attitude) *config.Profile {
+// 答案键为 config.Key(dim,val); dict=全量词典(未答项显式写中立 0.3, 保持全量重建语义;
+// 词典外的脏键忽略)。点踩写入 Disliked 的是 "dim/val" 键——服务端解析方向词喂 LLM 避开,
+// 客户端不再持有方向词(2026-12-03 架构: 词条唯一真源在服务端)。
+func Apply(p *config.Profile, answers map[string]Attitude, dict []taxonomy.Dimension) *config.Profile {
 	if p == nil {
 		p = config.NewProfile()
 	}
@@ -40,19 +41,17 @@ func Apply(p *config.Profile, answers map[string]Attitude) *config.Profile {
 	for _, f := range p.Disliked {
 		disliked[f] = true
 	}
-	for _, d := range taxonomy.Dimensions {
+	for _, d := range dict {
 		for _, v := range d.Values {
-			switch answers[config.Key(d.ID, v.ID)] {
+			key := config.Key(d.ID, v.ID)
+			switch answers[key] {
 			case Like:
 				p.Set(d.ID, v.ID, LikeWeight)
 			case Dislike:
 				p.Set(d.ID, v.ID, DislikeWeight)
-				// 避让词用值自身的描述; 不可用 v.Negative —— 负向词语义相反,
-				// 曾把"讨厌二次元"错误转译成"避开照片写实"。
-				frag := v.Prompt
-				if frag != "" && !disliked[frag] {
-					p.Disliked = append(p.Disliked, frag)
-					disliked[frag] = true
+				if !disliked[key] {
+					p.Disliked = append(p.Disliked, key)
+					disliked[key] = true
 				}
 			default:
 				p.Set(d.ID, v.ID, NeutralWeight)

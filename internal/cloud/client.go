@@ -12,6 +12,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -19,6 +21,7 @@ import (
 	"wallpaper/internal/backend"
 	"wallpaper/internal/policy"
 	"wallpaper/internal/signals"
+	"wallpaper/internal/taxonomy"
 	"wallpaper/internal/version"
 )
 
@@ -484,16 +487,83 @@ type DictDim struct {
 	Values []DictVal `json:"values"`
 }
 
-// DictVal 一个词条(英文键 + 中文名)。
+// DictVal 一个词条(标签: 英文键 + 中文名 + 是否豁免包过滤)。方向词不下发——客户端只持有标签。
 type DictVal struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	Free bool   `json:"free,omitempty"`
 }
 
 // DictPack 一个风格包(名称 + 覆盖词条 "dim/val")。
 type DictPack struct {
 	Name   string   `json:"name"`
 	Covers []string `json:"covers"`
+}
+
+// LoadDictCache 读客户端词典磁盘缓存(dir/dict.json, /profile 下发原样落盘)。
+// 断网时偏好页展示与本地采样兜底都靠它; 无缓存/损坏返回错误(词典未就绪)。
+func LoadDictCache(dir string) (*Dict, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, "dict.json"))
+	if err != nil {
+		return nil, err
+	}
+	var d Dict
+	if err := json.Unmarshal(raw, &d); err != nil || len(d.Dimensions) == 0 {
+		return nil, fmt.Errorf("dict.json 无效")
+	}
+	return &d, nil
+}
+
+// SaveDictCache 原子写词典缓存(GetSurvey/启动同步成功时刷新; 空词典不落盘)。
+func SaveDictCache(dir string, d *Dict) error {
+	if d == nil || len(d.Dimensions) == 0 {
+		return fmt.Errorf("空词典不落缓存")
+	}
+	raw, err := json.Marshal(d)
+	if err != nil {
+		return err
+	}
+	tmp := filepath.Join(dir, "dict.json.tmp")
+	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(dir, "dict.json"))
+}
+
+// Taxonomy 转引擎词典与风格包(标签级: 方向词留空, 客户端不持有; free 保留一图一包豁免语义)。
+func (d *Dict) Taxonomy() ([]taxonomy.Dimension, []taxonomy.Pack) {
+	var dims []taxonomy.Dimension
+	for _, dd := range d.Dimensions {
+		nd := taxonomy.Dimension{ID: dd.ID, NameCN: dd.Name}
+		for _, v := range dd.Values {
+			nd.Values = append(nd.Values, taxonomy.Value{ID: v.ID, NameCN: v.Name, Free: v.Free})
+		}
+		dims = append(dims, nd)
+	}
+	var packs []taxonomy.Pack
+	for _, p := range d.Packs {
+		pk := taxonomy.Pack{Name: p.Name}
+		for _, c := range p.Covers {
+			dim, val, ok := strings.Cut(c, "/")
+			if !ok {
+				continue
+			}
+			switch dim {
+			case taxonomy.DimStyle:
+				pk.Style = append(pk.Style, val)
+			case taxonomy.DimSubject:
+				pk.Subject = append(pk.Subject, val)
+			case taxonomy.DimPalette:
+				pk.Palette = append(pk.Palette, val)
+			case taxonomy.DimMood:
+				pk.Mood = append(pk.Mood, val)
+			case taxonomy.DimComposition:
+				pk.Composition = append(pk.Composition, val)
+			}
+		}
+		packs = append(packs, pk)
+	}
+	return dims, packs
 }
 
 // RemoteProfile 服务端画像快照(双端同步下行; packs 三态: nil=推断/[]=清空/列表=选中)。

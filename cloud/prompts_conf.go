@@ -1,8 +1,8 @@
-// 提示词外置配置(dataDir/prompts.json): 系统提示词与词条 Prompt/Menu 热更新。
-// 2026-11-30 负责人拍板"提示词放配置文件, 不用重复编译"——按请求读文件,
-// 上传即生效(免编译免重启, 与 manifest 同模式); 文件缺失/解析失败回退编译内置值。
-// 2026-12-01 升级为运行时词典源: values 支持新增词条(带 dim/name), removed 软删;
-// dict() 合成 = 内置 − removed + 新增 + 覆盖, 出图/下发/看板三链路统一消费。
+// 提示词外置配置(dataDir/prompts.json): 全量真源格式, 与内嵌种子 taxonomy/prompts_default.json 同构。
+// 2026-12-03 架构定稿(负责人): 词条/风格包/系统提示词唯一真源=本文件, 管理面板直接编辑,
+// 优化给 MiMo 的文本零编译零部署; Go 代码不再硬编码词典。
+// 读取语义: 文件缺失/损坏 → 回退内嵌种子(taxonomy.Seed); 旧覆盖式格式(values/removed)
+// 首次加载自动迁移为全量格式(先备份原文件, 幂等)。
 package main
 
 import (
@@ -11,125 +11,189 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 
 	"wallpaper/internal/taxonomy"
 )
 
-// promptsConf prompts.json 结构。覆盖语义: 字段有值即覆盖内置, 缺失回退。
-type promptsConf struct {
-	SystemPrompt string                        `json:"system_prompt,omitempty"`
-	Values       map[string]promptValueOverride `json:"values,omitempty"`
-	Removed      []string                      `json:"removed,omitempty"`
+// promptsConf 即 taxonomy.FilePrompts(全量真源文件结构, 别名保持调用点可读)。
+type promptsConf = taxonomy.FilePrompts
+
+// oldPromptsFile 旧覆盖式格式(2026-11-30~12-03): values=按词条覆盖, removed=软删。
+type oldPromptsFile struct {
+	SystemPrompt string            `json:"system_prompt"`
+	Values       map[string]oldVal `json:"values"`
+	Removed      []string          `json:"removed"`
 }
 
-// promptValueOverride 单词条覆盖或新增(key=词条 value ID, 跨维唯一)。
-// 已有 ID: 覆盖 prompt/menu/name; 不存在于内置的 ID: 按 Dim+Name 新增词条。
-// Menu 用指针: nil=不覆盖内置, 空串=显式清空素材库。
-type promptValueOverride struct {
-	Prompt string  `json:"prompt,omitempty"`
-	Menu   *string `json:"menu,omitempty"`
-	Dim    string  `json:"dim,omitempty"`  // 新增词条: 所属维度(style/subject/palette/mood/composition)
-	Name   string  `json:"name,omitempty"` // 新增词条: 中文名
+// oldVal 旧单词条覆盖字段(Menu 与 Prompt 分列, 语义=有值即覆盖内置)。
+type oldVal struct {
+	Prompt string  `json:"prompt"`
+	Menu   *string `json:"menu"`
+	Dim    string  `json:"dim"`
+	Name   string  `json:"name"`
 }
 
-// loadPrompts 读取 prompts.json; 文件缺失或解析失败返回零值(全量回退内置)。
+// loadPrompts 读 prompts.json(热读, 按请求)。旧格式自动迁移; 缺失/损坏回退种子。
 func (a *API) loadPrompts() promptsConf {
-	var c promptsConf
-	raw, err := os.ReadFile(filepath.Join(a.dataDir, "prompts.json"))
+	path := filepath.Join(a.dataDir, "prompts.json")
+	raw, err := os.ReadFile(path)
 	if err != nil {
-		return c
+		return taxonomy.Seed()
 	}
-	if err := json.Unmarshal(raw, &c); err != nil {
-		a.logf("prompts.json 解析失败, 回退内置提示词: %v", err)
-		return promptsConf{}
+	var probe map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &probe); err != nil {
+		a.logf("prompts.json 解析失败, 回退种子词典: %v", err)
+		return taxonomy.Seed()
+	}
+	_, hasValues := probe["values"]
+	_, hasDims := probe["dimensions"]
+	if hasValues || !hasDims {
+		return a.migrateOldPrompts(raw)
+	}
+	var c promptsConf
+	if err := json.Unmarshal(raw, &c); err != nil || len(c.Dimensions) == 0 {
+		a.logf("prompts.json 无效(空词典), 回退种子词典: %v", err)
+		return taxonomy.Seed()
 	}
 	return c
 }
 
-// dict 合成运行时词典: 内置 − removed + 新增 + 覆盖。
-// 返回值为新切片(不共享内置底层数组), 调用方可安全持有;
-// 确定性: 新增词条按 ID 排序追加, 避免 map 遍历乱序导致每次出图词典顺序漂移。
-func (pc promptsConf) dict() []taxonomy.Dimension {
-	removed := make(map[string]bool, len(pc.Removed))
-	for _, id := range pc.Removed {
-		removed[id] = true
-	}
-	// 内置 ID 索引: values 里存在但内置没有的即新增词条
-	builtin := map[string]bool{}
-	for _, d := range taxonomy.Dimensions {
-		for _, v := range d.Values {
-			builtin[v.ID] = true
-		}
-	}
-	// 新增词条按维度分组, 组内按 ID 排序(确定性)
-	added := map[string][]string{} // dimID -> valueIDs
-	for id, ov := range pc.Values {
-		if builtin[id] || removed[id] || ov.Dim == "" {
-			continue
-		}
-		added[ov.Dim] = append(added[ov.Dim], id)
-	}
-
-	out := make([]taxonomy.Dimension, 0, len(taxonomy.Dimensions))
-	for _, d := range taxonomy.Dimensions {
-		nd := taxonomy.Dimension{ID: d.ID, NameCN: d.NameCN}
-		for _, v := range d.Values {
-			if removed[v.ID] {
-				continue
-			}
-			if ov, ok := pc.Values[v.ID]; ok {
-				if ov.Prompt != "" {
-					v.Prompt = ov.Prompt
-				}
-				if ov.Menu != nil {
-					v.Menu = *ov.Menu
-				}
-				if ov.Name != "" {
-					v.NameCN = ov.Name
-				}
-			}
-			nd.Values = append(nd.Values, v)
-		}
-		if ids := added[d.ID]; len(ids) > 0 {
-			sort.Strings(ids)
-			for _, id := range ids {
-				ov := pc.Values[id]
-				nd.Values = append(nd.Values, taxonomy.Value{
-					ID: id, NameCN: ov.Name, Prompt: ov.Prompt,
-					Menu: strDeref(ov.Menu),
-				})
-			}
-		}
-		out = append(out, nd)
+// migrateOldPrompts 旧覆盖式 → 全量真源并写回(幂等: 写回后即新格式; 失败仅记日志)。
+func (a *API) migrateOldPrompts(raw []byte) promptsConf {
+	out := a.migrateOldPromptsNoWrite(raw)
+	if err := a.savePrompts(out); err != nil {
+		a.logf("prompts.json 迁移写回失败(内存结果仍生效): %v", err)
+	} else {
+		a.logf("prompts.json 已迁移为全量真源格式(词条%d 包%d)", countVals(out), len(out.Packs))
 	}
 	return out
 }
 
-func strDeref(s *string) string {
+// migrateOldPromptsNoWrite 纯转换不落盘(回滚路径复用: 转换后由调用方决定写盘)。
+func (a *API) migrateOldPromptsNoWrite(raw []byte) promptsConf {
+	var old oldPromptsFile
+	if err := json.Unmarshal(raw, &old); err != nil {
+		a.logf("prompts.json 旧格式解析失败, 回退种子词典: %v", err)
+		return taxonomy.Seed()
+	}
+	// 过期内置系统词清洗: 含旧第9条(素材库)或已删词组 soft flawless skin 的 system_prompt
+	// 视为旧内置副本(含其改写变体), 清空回种子终稿; 真正的自定义文本不含这些标记, 原样保留。
+	if strings.Contains(old.SystemPrompt, "题材词条若提供素材库") ||
+		strings.Contains(old.SystemPrompt, "soft flawless skin") {
+		old.SystemPrompt = ""
+	}
+	seed := taxonomy.Seed()
+	removed := map[string]bool{}
+	for _, id := range old.Removed {
+		removed[id] = true
+	}
+	out := promptsConf{SystemPrompt: old.SystemPrompt, Packs: append([]taxonomy.Pack(nil), seed.Packs...)}
+	seedIdx := map[string]bool{} // 种子词条 ID(区分覆盖与新增)
+	for _, d := range seed.Dimensions {
+		nd := taxonomy.FileDim{ID: d.ID, Name: d.Name}
+		for _, v := range d.Values {
+			seedIdx[v.ID] = true
+			if removed[v.ID] {
+				continue
+			}
+			prompt, name := v.Prompt, v.Name
+			if ov, has := old.Values[v.ID]; has {
+				dir, menu := splitSeedPrompt(v.Prompt)
+				if ov.Prompt != "" {
+					dir = ov.Prompt
+				}
+				if ov.Menu != nil {
+					menu = *ov.Menu
+				}
+				prompt = joinDirMenu(dir, menu)
+				if ov.Name != "" {
+					name = ov.Name
+				}
+			}
+			nd.Values = append(nd.Values, taxonomy.FileVal{ID: v.ID, Name: name, Prompt: prompt})
+		}
+		out.Dimensions = append(out.Dimensions, nd)
+	}
+	// 旧格式新增词条(不在种子): 按维度归入, 组内按 ID 排序(确定性, 与旧合成语义一致)
+	added := map[string][]string{} // dimID -> valueIDs
+	for id := range old.Values {
+		if seedIdx[id] || removed[id] {
+			continue
+		}
+		ov := old.Values[id]
+		if ov.Dim == "" {
+			continue
+		}
+		added[ov.Dim] = append(added[ov.Dim], id)
+	}
+	for i := range out.Dimensions {
+		ids := added[out.Dimensions[i].ID]
+		if len(ids) == 0 {
+			continue
+		}
+		sort.Strings(ids)
+		for _, id := range ids {
+			ov := old.Values[id]
+			out.Dimensions[i].Values = append(out.Dimensions[i].Values, taxonomy.FileVal{
+				ID: id, Name: ov.Name,
+				Prompt: joinDirMenu(ov.Prompt, deref(ov.Menu)),
+				Free:   true, // 旧"外置新增"= 豁免包过滤(方案B), 迁移保留语义
+			})
+		}
+	}
+	return out
+}
+
+// splitSeedPrompt 种子方向词按首个换行拆(方向句 / 素材段; 无换行=纯方向句)。
+func splitSeedPrompt(p string) (dir, menu string) {
+	if i := strings.Index(p, "\n"); i >= 0 {
+		return p[:i], p[i+1:]
+	}
+	return p, ""
+}
+
+// joinDirMenu 方向句与素材段合并为单字段方向词。
+func joinDirMenu(dir, menu string) string {
+	dir, menu = strings.TrimSpace(dir), strings.TrimSpace(menu)
+	switch {
+	case dir == "":
+		return menu
+	case menu == "":
+		return dir
+	}
+	return dir + "\n" + menu
+}
+
+func deref(s *string) string {
 	if s == nil {
 		return ""
 	}
 	return *s
 }
 
-// promptsConfStatus 外置配置活状态摘要(看板/核验用): "系统词外置 · 词条N(删M)" / "内置"。
-func (a *API) promptsConfStatus() string {
-	pc := a.loadPrompts()
-	if pc.SystemPrompt == "" && len(pc.Values) == 0 && len(pc.Removed) == 0 {
-		return "内置"
-	}
-	sys := "系统词内置"
-	if pc.SystemPrompt != "" {
-		sys = "系统词外置"
-	}
-	dict := pc.dict()
+func countVals(c promptsConf) int {
 	n := 0
-	for _, d := range dict {
+	for _, d := range c.Dimensions {
 		n += len(d.Values)
 	}
-	s := sys + " · 词条" + strconv.Itoa(n)
-	if len(pc.Removed) > 0 {
-		s += "(删" + strconv.Itoa(len(pc.Removed)) + ")"
+	return n
+}
+
+// systemPromptText 当前生效系统提示词: 文件自定义优先, 否则种子默认(负责人终稿)。
+func systemPromptText(c promptsConf) string {
+	if c.SystemPrompt != "" {
+		return c.SystemPrompt
 	}
-	return s
+	return taxonomy.Seed().SystemPrompt
+}
+
+// promptsConfStatus 看板状态摘要。
+func (a *API) promptsConfStatus() string {
+	pc := a.loadPrompts()
+	sys := "系统词默认"
+	if pc.SystemPrompt != "" && pc.SystemPrompt != taxonomy.Seed().SystemPrompt {
+		sys = "系统词自定义"
+	}
+	return sys + " · 词条" + strconv.Itoa(countVals(pc)) + " · 包" + strconv.Itoa(len(pc.Packs))
 }

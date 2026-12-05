@@ -101,9 +101,17 @@ func (b *Bridge) GetSurvey() SurveyData {
 	if profile == nil {
 		profile = config.NewProfile()
 	}
-	answers := answersFromProfile(profile)
-	selNames := profilePackNames(profile)
-	dims, packInfos := surveyDict(cc)
+	cd := surveyDict(cc, b.dir)
+	var dims []SurveyDim
+	var packInfos []PackInfo
+	var td []taxonomy.Dimension
+	var tp []taxonomy.Pack
+	if cd != nil {
+		dims, packInfos = dictToSurvey(cd)
+		td, tp = cd.Taxonomy()
+	}
+	answers := answersFromProfile(profile, td)
+	selNames := profilePackNames(profile, tp)
 	out := SurveyData{
 		Dims:          dims,
 		Packs:         packInfos,
@@ -111,8 +119,8 @@ func (b *Bridge) GetSurvey() SurveyData {
 		SelectedPacks: selNames,
 		Likes:         surveyLikesIn(answers),
 		Dislikes:      surveyDislikesIn(answers),
-		Summary:       packSummaryNames(selNames) + focusSummary(answers),
-		Recap:         surveyRecapNames(answers, selNames),
+		Summary:       packSummaryNames(selNames) + focusSummary(answers, td),
+		Recap:         surveyRecapNames(answers, selNames, td),
 		Keywords:      append([]string{}, profile.CustomKeywords...),
 		DisableCtx:    disableCtx,
 	}
@@ -125,35 +133,24 @@ func (b *Bridge) GetSurvey() SurveyData {
 	return out
 }
 
-// surveyDict 词典数据源: 服务端字典优先, 失败回退本地词典。
-func surveyDict(cc *cloud.Client) ([]SurveyDim, []PackInfo) {
+// surveyDict 词典数据源(2026-12-03 架构: 客户端只持有标签, 内嵌词典已删除=功能3):
+// 服务端字典优先(成功即写磁盘缓存 dict.json), 失败回退本地缓存;
+// 均无(断网首装)返回 nil —— 偏好页显示加载态, 联网后自动恢复。
+func surveyDict(cc *cloud.Client, dir string) *cloud.Dict {
 	if cc != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		if rp, err := cc.GetProfile(ctx); err == nil && rp.Dict != nil && len(rp.Dict.Dimensions) > 0 {
-			return dictToSurvey(rp.Dict)
-		}
-	}
-	// 本地兜底(与旧版行为一致): 词典来自本二进制内嵌 taxonomy
-	var dims []SurveyDim
-	for _, d := range taxonomy.Dimensions {
-		sd := SurveyDim{ID: d.ID, NameCN: d.NameCN}
-		for _, v := range d.Values {
-			sd.Values = append(sd.Values, SurveyVal{ID: v.ID, NameCN: v.NameCN})
-		}
-		dims = append(dims, sd)
-	}
-	var packs []PackInfo
-	for _, p := range taxonomy.PresetPacks {
-		info := PackInfo{Name: p.Name, Vals: map[string][]string{}}
-		for _, d := range taxonomy.Dimensions {
-			if vs := p.Values(d.ID); len(vs) > 0 {
-				info.Vals[d.ID] = vs
+			if err := cloud.SaveDictCache(dir, rp.Dict); err != nil {
+				// 缓存写失败不阻断本次展示(下次进入重试)
 			}
+			return rp.Dict
 		}
-		packs = append(packs, info)
 	}
-	return dims, packs
+	if d, err := cloud.LoadDictCache(dir); err == nil {
+		return d
+	}
+	return nil
 }
 
 // dictToSurvey 服务端词典 → 问卷数据(covers "dim/val" 拆成 Vals 分维列表)。
@@ -205,7 +202,15 @@ func (b *Bridge) SaveSurvey(req struct {
 	for k, v := range req.Answers {
 		att[k] = survey.Attitude(v)
 	}
-	survey.Apply(profile, att)
+	// 全量重建需要词典(未答项显式写中立): 用缓存标签(页面打开时 GetSurvey 已刷新)
+	var td []taxonomy.Dimension
+	if cd, err := cloud.LoadDictCache(b.dir); err == nil {
+		td, _ = cd.Taxonomy()
+	}
+	if len(td) == 0 {
+		return fmt.Errorf("词典未就绪(断网且无缓存), 请联网后重试")
+	}
+	survey.Apply(profile, att, td)
 	profile.Packs = req.SelectedPacks // 显式落盘(非 nil, 即使清空)
 	if err := profile.Save(b.dir); err != nil {
 		return fmt.Errorf("偏好保存失败: %s", friendlyErrText(err))
