@@ -16,7 +16,7 @@ ComfyUI(Z-Image Turbo)出图 → 按屏幕物理分辨率适配 → 自动更换
 
 零注册、零登录、无托盘、无常驻进程——关掉窗口,系统里就没有它的进程。
 
-**当前版本: v1.2.16** · 官网 [wa11paper.com](https://wa11paper.com) · 客户端约 14 MB 单文件。
+**当前版本: v1.2.17** · 官网 [wa11paper.com](https://wa11paper.com) · 客户端约 14 MB 单文件。
 
 ## 下载
 
@@ -327,12 +327,12 @@ server {
 
    ```json
    {
-     "version": "1.2.16",
-     "file": "AIWallpaper-1.2.16.exe",
+     "version": "1.2.17",
+     "file": "AIWallpaper-1.2.17.exe",
      "sha256": "<64 位 hex>",
      "size": 14081024,
      "notes": "设备厂商型号显示·华为壁纸修复",
-     "url": "https://gitee.com/QQ941748/ai-wallpaper-workshop/releases/download/v1.2.16/AIWallpaper.exe"
+     "url": "https://gitee.com/QQ941748/ai-wallpaper-workshop/releases/download/v1.2.17/AIWallpaper.exe"
    }
    ```
 
