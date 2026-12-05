@@ -46,7 +46,7 @@ No sign-up, no login, no tray icon, no resident process — close the window and
 - **Favorites & delete sync to the cloud**: every local image can be hearted or deleted (timestamp-named archives included), cloud copies are cleaned up alongside, and phone and PC see the same favorites.
 - **All paired devices at a glance**: the Settings page lists every paired device — phones show their model, PCs show their machine name.
 - **Staged swap progress**: "Swap Now" renders on demand with four playful progress stages — planning → cloud rendering (with seconds) → download → apply.
-- **9 preset style packs, updated live from the cloud**: a pack is just a skeleton (a few tags per dimension) — fine-tune the rest in the questionnaire; the dictionary is served from the cloud, so updates take effect instantly with no client upgrade.
+- **9 preset style packs, updated live from the cloud**: a pack is just a skeleton (a few tags per dimension) — fine-tune the rest in the questionnaire; the dictionary is served from the cloud, so updates take effect instantly with no client upgrade; entry direction-words and style packs can be edited right in the admin console ("Prompts" tab) — saved changes go live immediately.
 - **Lightweight**: the client is a ~14 MB single file (compiled Go, no runtime dependencies).
 
 ## Screenshots
@@ -143,7 +143,7 @@ wallpaper/
 ├── aw-agent/                    # render-machine unified agent (claim & render + OSS upload + watchdog + auto-update)
 ├── internal/
 │   ├── config/                   # config & profile read/write (%LOCALAPPDATA%\AIWallpaper)
-│   ├── taxonomy/                 # 5-dimension attribute dictionary (style/subject/palette/mood/composition)
+│   ├── taxonomy/                 # dimension types/constants + embedded seed dictionary (prompts_default.json, server fallback)
 │   ├── prompt/                   # local prompt engine (weighted sampling/exploration/dedup/negative)
 │   ├── backend/                  # ImageBackend interface (cloud impl / runninghub reserved)
 │   ├── desktop/                  # resolution probe/scale-crop/wallpaper swap/quiet detection/low priority
