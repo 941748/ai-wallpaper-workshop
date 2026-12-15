@@ -95,6 +95,8 @@ h2{font-size:clamp(1.5rem,3vw,2.1rem);font-weight:700;letter-spacing:.4px}
 /* 页脚 */
 footer{border-top:1px solid var(--line);padding:36px 0;color:var(--muted);font-size:13.5px}
 footer .wrap{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center}
+footer .beian{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+footer .beian img{height:15px;width:auto;vertical-align:-3px}
 footer a:hover{color:var(--fg)}
 
 @media (max-width:620px){
@@ -258,7 +260,10 @@ footer a:hover{color:var(--fg)}
 
 <footer><div class="wrap">
   <span>© 2026 AI 壁纸工坊 · 客户端 v1.2.17</span>
-  <a href="http://beian.miit.gov.cn/" target="_blank" rel="noopener">陕ICP备2026036249号-1</a>
+  <span class="beian">
+    <a href="http://beian.miit.gov.cn/" target="_blank" rel="noopener">陕ICP备2026036249号-1</a>
+    <a href="https://beian.mps.gov.cn/#/query/webSearch?code=61011302002957" rel="noreferrer" target="_blank"><img src="https://gitee.com/QQ941748/ai-wallpaper-workshop/raw/main/site/assets/beian-mps.png" alt="公安备案"> 陕公网安备61011302002957号</a>
+  </span>
   <a href="https://github.com/941748/ai-wallpaper-workshop">github.com/941748/ai-wallpaper-workshop</a>
 </div></footer>
 
