@@ -49,7 +49,9 @@ object RenderEngine {
         try {
             val prof = withTimeout(10_000) { Api.profile(sess.token) }
             val dm = ctx.resources.displayMetrics
-            val next = withTimeout(30_000) {
+            // 规划硬顶 60s(对齐 PC PlanTimeout 与服务端 50s 预算; 原 30s 在 LLM 慢时提前
+            // 取消请求, 服务端被掐断只能回退本地拼装 —— 负责人 2026-12-19 一并放宽)
+            val next = withTimeout(60_000) {
                 Api.next(sess.token, NextReq(
                     profileVersion = prof.profileVersion,
                     profile = prof.profile,

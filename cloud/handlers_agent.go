@@ -31,30 +31,36 @@ func (a *API) authAgent(w http.ResponseWriter, r *http.Request) bool {
 		writeFail(w, http.StatusUnauthorized, "unauthorized")
 		return false
 	}
-	a.agentSeen.Store(time.Now().Unix())
-	// 心跳节流落库(≥30s): 面板进程看板 KPI 回读 m015 agent_state; 高频轮询不每拍写盘
-	if now := time.Now().Unix(); now-a.agentPersisted.Load() >= 30 {
-		a.agentPersisted.Store(now)
-		if err := a.st.TouchAgent(now, ""); err != nil {
-			a.logf("agent 心跳落库失败: %v", err)
+	id := agentIDOf(r) // X-Agent-Id=机器名; 旧版代理无此头归 default
+	now := time.Now().Unix()
+	a.agentMu.Lock()
+	a.agentSeen[id] = now
+	prevPersist := a.agentPersisted[id]
+	needPersist := now-prevPersist >= 30
+	if needPersist {
+		a.agentPersisted[id] = now
+	}
+	a.agentMu.Unlock()
+	// 心跳节流落库(每台 ≥30s): 面板进程看板 KPI 回读 m017 agent_state; 高频轮询不每拍写盘
+	if needPersist {
+		if err := a.st.TouchAgent(id, now, ""); err != nil {
+			a.logf("agent 心跳落库失败(%s): %v", id, err)
 		}
 	}
 	return true
 }
 
-// notifyNewJob 新任务入队 → 唤醒 SSE 等待中的 agent(容量1, 信号合并; jobNotify 为 nil 时安全空操作)。
+// notifyNewJob 新任务入队 → 广播唤醒全部 SSE 等待中的出图机(jobNotify 为 nil 时安全空操作)。
 func (a *API) notifyNewJob() {
 	if a.jobNotify == nil {
 		return
 	}
-	select {
-	case a.jobNotify <- struct{}{}:
-	default:
-	}
+	a.jobNotify.notify()
 }
 
 // handleAgentStream SSE 长连接: 有任务即时推"门铃"事件——agent 收到才去 claim,
 // **领任务仍走原 claim 端点**(条件更新保原子, 协议零变更); 断线由 agent 退避重连+轮询兜底。
+// 每条连接独立订阅(多出图机并发在线各收各的, 不竞争单 channel)。
 // 心跳口径: 连接建立(authAgent) + agent 侧每 60s 兜底 claim 刷新 agentSeen——不依赖客户端向流内写数据
 // (GET body 可能被代理层剥离, 收到即关流会造成本该长连的流秒断)。keepalive 注释仅防中间设备断流。
 func (a *API) handleAgentStream(w http.ResponseWriter, r *http.Request) {
@@ -65,6 +71,12 @@ func (a *API) handleAgentStream(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		writeFail(w, http.StatusInternalServerError, "stream unsupported")
 		return
+	}
+	// 订阅本连接的任务唤醒(chan; jobNotify 为 nil 时 sub 恒 nil=永不唤醒, 仅 keepalive)
+	var sub chan struct{}
+	if a.jobNotify != nil {
+		sub = a.jobNotify.subscribe()
+		defer a.jobNotify.unsubscribe(sub)
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -81,7 +93,7 @@ func (a *API) handleAgentStream(w http.ResponseWriter, r *http.Request) {
 		case <-keep.C:
 			_, _ = fmt.Fprintf(w, ": keepalive\n\n")
 			fl.Flush()
-		case <-a.jobNotify:
+		case <-sub:
 			_, _ = fmt.Fprintf(w, "event: task\ndata: {}\n\n")
 			fl.Flush()
 		}
@@ -89,26 +101,29 @@ func (a *API) handleAgentStream(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleAgentClaim 领取渲染任务: normal 优先, 空了才给 idle(预生成)。
-// 单 GPU 串行渲染, 每次最多 1 个; 无任务返回 task=null(代理继续轮询)。
+// 每台出图机串行渲染, 每次最多 1 个; 多机并发认领由条件更新保证互斥; 无任务返回 task=null(代理继续轮询)。
 func (a *API) handleAgentClaim(w http.ResponseWriter, r *http.Request) {
 	if !a.authAgent(w, r) {
 		return
 	}
+	id := agentIDOf(r)
 	var body struct {
 		Version string `json:"version"` // 代理自报版本(供看板/health 展示)
 	}
 	_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body)
 	if body.Version != "" {
-		prev, _ := a.agentVer.Load().(string)
-		a.agentVer.Store(body.Version)
+		a.agentMu.Lock()
+		prev := a.agentVer[id]
+		a.agentVer[id] = body.Version
+		a.agentMu.Unlock()
 		// 仅版本变化(代理升级/首连)即刻落库; 每拍都带的同版本不写, 不绕过 authAgent 节流
 		if body.Version != prev {
-			if err := a.st.TouchAgent(time.Now().Unix(), body.Version); err != nil {
-				a.logf("agent 版本落库失败: %v", err)
+			if err := a.st.TouchAgent(id, time.Now().Unix(), body.Version); err != nil {
+				a.logf("agent 版本落库失败(%s): %v", id, err)
 			}
 		}
 	}
-	job, err := a.st.ClaimNextJob()
+	job, err := a.st.ClaimNextJob(id)
 	if err != nil {
 		writeFail(w, http.StatusInternalServerError, err.Error())
 		return
@@ -120,8 +135,8 @@ func (a *API) handleAgentClaim(w http.ResponseWriter, r *http.Request) {
 	// P5: 下发尺寸=物理交付尺寸(全链路物理口径); 渲染限宽由出图机按自身 max_side 自行等比计算,
 	// 渲染后放大回物理再上传(渲染限宽职责在出图机: 显存是它自己的资源)。
 	ossKey := store.OssKeyFor(job.UserID, job.JobID, job.Width, job.Height)
-	a.logf("代理领任务 job=%s kind=%s 物理%dx%d wf=%s",
-		job.JobID, job.Kind, job.Width, job.Height, job.WorkflowID)
+	a.logf("代理领任务 by=%s job=%s kind=%s 物理%dx%d wf=%s",
+		id, job.JobID, job.Kind, job.Width, job.Height, job.WorkflowID)
 	writeOK(w, map[string]any{"task": map[string]any{
 		"job_id":      job.JobID,
 		"kind":        job.Kind,
@@ -135,11 +150,13 @@ func (a *API) handleAgentClaim(w http.ResponseWriter, r *http.Request) {
 	}})
 }
 
-// handleAgentRendered 回报渲染结果(oss_key 由服务端重算核对, 不信客户端值)。
+// handleAgentRendered 回报渲染结果(oss_key 由服务端重算核对, 不信客户端值;
+// 归属校验: 任务被他机认领时拒回报, 防交错写状态)。
 func (a *API) handleAgentRendered(w http.ResponseWriter, r *http.Request) {
 	if !a.authAgent(w, r) {
 		return
 	}
+	id := agentIDOf(r)
 	var body struct {
 		JobID  string `json:"job_id"`
 		OK     bool   `json:"ok"`
@@ -159,6 +176,13 @@ func (a *API) handleAgentRendered(w http.ResponseWriter, r *http.Request) {
 		writeOK(w, map[string]bool{"ok": true}) // 幂等: 重复回报直接成功
 		return
 	}
+	// 归属校验(多出图机): 记录了认领者且回报者是具名代理时必须一致;
+	// 空归属(旧任务)或 default(旧版代理)不校验, 兼容存量。
+	if job.AgentID != "" && id != "default" && id != job.AgentID {
+		a.logf("回报被拒(归属他机) job=%s by=%s owner=%s", job.JobID, id, job.AgentID)
+		writeFail(w, http.StatusConflict, "任务归属其他出图机")
+		return
+	}
 	if !body.OK {
 		msg := body.Error
 		if msg == "" {
@@ -168,7 +192,7 @@ func (a *API) handleAgentRendered(w http.ResponseWriter, r *http.Request) {
 		if job.Kind == "pregen" {
 			_ = a.st.DropPregen(job.JobID) // 失败即清, 不虚增在途计数
 		}
-		a.logf("代理回报失败 job=%s kind=%s: %s", job.JobID, job.Kind, msg)
+		a.logf("代理回报失败 by=%s job=%s kind=%s: %s", id, job.JobID, job.Kind, msg)
 		writeOK(w, map[string]bool{"ok": true})
 		return
 	}
@@ -193,6 +217,6 @@ func (a *API) handleAgentRendered(w http.ResponseWriter, r *http.Request) {
 	} else if err := a.st.ArchiveJob(job.JobID); err != nil {
 		a.logf("归档失败 job=%s: %v", job.JobID, err)
 	}
-	a.logf("代理回报完成 job=%s kind=%s -> %s", job.JobID, job.Kind, ossKey)
+	a.logf("代理回报完成 by=%s job=%s kind=%s -> %s", id, job.JobID, job.Kind, ossKey)
 	writeOK(w, map[string]bool{"ok": true})
 }

@@ -68,8 +68,11 @@ func newTestServer(t *testing.T, llmBase string, withLLM bool) *testServer {
 	q := &queue{st: st, logf: func(string, ...any) {}}
 	api := &API{st: st, llm: llmClient, reg: reg, q: q, dataDir: data,
 		version: "test", logf: func(string, ...any) {},
-		jobNotify: make(chan struct{}, 1),
-		genHour:   12, genDay: 60, llmHour: 16, llmDay: 90, androidGenDay: 12}
+		jobNotify:      newJobBroadcaster(),
+		genHour:        12, genDay: 60, llmHour: 16, llmDay: 90, androidGenDay: 12,
+		agentSeen:      make(map[string]int64),
+		agentVer:       make(map[string]string),
+		agentPersisted: make(map[string]int64)}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	go q.Run(ctx)
@@ -268,7 +271,7 @@ func TestFullClientLifecycle(t *testing.T) {
 	// S3: 云端不再直连渲染, 测试内联"代理完成"(领任务→本地落盘 JPEG→置 done)
 	completeClaimed := func() {
 		t.Helper()
-		job, err := ts.st.ClaimNextJob()
+		job, err := ts.st.ClaimNextJob("test-agent")
 		if err != nil || job == nil {
 			t.Fatal("应有可领任务")
 		}
@@ -1105,7 +1108,7 @@ func TestProfilePushAndGuard(t *testing.T) {
 	// 2) 正常推送: 一个喜欢 + 一个包
 	resp, raw = ts.do(t, "POST", "/api/v1/profile", tok, map[string]any{
 		"profile": map[string]float64{"style/realism": 0.9},
-		"packs":   []string{"写实美女"},
+		"packs":   []string{"治愈日常"},
 	})
 	_ = resp.Body.Close()
 	var env struct {
@@ -1348,8 +1351,8 @@ func TestAgentRenderFlow(t *testing.T) {
 	if _, _, task = claim(); task == nil {
 		t.Fatal("j-agent3 应被领走")
 	}
-	if n, err := ts.st.FailStaleRunning(time.Now().Add(time.Hour)); err != nil || n < 1 {
-		t.Fatalf("卡死回收: n=%d err=%v", n, err)
+	if stale, err := ts.st.FailStaleRunning(time.Now().Add(time.Hour)); err != nil || len(stale) < 1 {
+		t.Fatalf("卡死回收: stale=%v err=%v", stale, err)
 	}
 	if j, _ := ts.st.Job("j-agent3"); j == nil || j.Status != "failed" || !strings.Contains(j.Error, "出图机离线") {
 		t.Fatalf("卡死任务应明确失败: %+v", j)

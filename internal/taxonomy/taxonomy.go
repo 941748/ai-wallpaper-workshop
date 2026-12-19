@@ -29,10 +29,11 @@ type FileDim struct {
 
 // FileVal 单词条: 方向词为给 LLM 的参考全文; Free=豁免一图一包过滤(新增词条默认开)。
 type FileVal struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Prompt string `json:"prompt"`
-	Free   bool   `json:"free,omitempty"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Prompt   string `json:"prompt"`
+	Fallback string `json:"fallback,omitempty"`
+	Free     bool   `json:"free,omitempty"`
 }
 
 // Dict 文件 → 运行时词典([]Dimension, 保序)。
@@ -41,7 +42,7 @@ func (f FilePrompts) Dict() []Dimension {
 	for _, d := range f.Dimensions {
 		nd := Dimension{ID: d.ID, NameCN: d.Name}
 		for _, v := range d.Values {
-			nd.Values = append(nd.Values, Value{ID: v.ID, NameCN: v.Name, Prompt: v.Prompt, Free: v.Free})
+			nd.Values = append(nd.Values, Value{ID: v.ID, NameCN: v.Name, Prompt: v.Prompt, Fallback: v.Fallback, Free: v.Free})
 		}
 		out = append(out, nd)
 	}
@@ -66,10 +67,11 @@ func Seed() FilePrompts {
 // Value 一个属性值。词条数据唯一真源 = 服务端 prompts.json(种子 prompts_default.json),
 // 客户端只拿标签(id/name/free), 方向词只在服务端喂给 LLM。
 type Value struct {
-	ID     string // 英文键(画像与组合引用)
-	NameCN string // 中文名(界面展示)
-	Prompt string // 方向词: 给 LLM 的参考全文(自由多行格式, 方向句+素材由管理员合并维护)
-	Free   bool   // 豁免一图一包过滤(管理面板新增词条默认开; 种子词条为 false, 保持既有九包采样语义)
+	ID       string // 英文键(画像与组合引用)
+	NameCN   string // 中文名(界面展示)
+	Prompt   string // 方向词: 给 LLM 的参考全文(自由多行格式, 方向句+素材由管理员合并维护)
+	Fallback string // 回退精简词: LLM 超时/失败时直接发给出图机的短语(管理面板可编辑; 留空取方向词首行)
+	Free     bool   // 豁免一图一包过滤(管理面板新增词条默认开; 种子词条为 false, 保持既有九包采样语义)
 }
 
 // Dimension 一个偏好维度。

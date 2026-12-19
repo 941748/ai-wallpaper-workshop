@@ -178,7 +178,7 @@ func TestPromptsConfStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &API{dataDir: dir, logf: func(string, ...any) {}}
-	want := "系统词自定义 · 词条" + itoa(countVals(taxonomy.Seed())) + " · 包9"
+	want := "系统词自定义 · 词条" + itoa(countVals(taxonomy.Seed())) + " · 包" + itoa(len(taxonomy.Seed().Packs))
 	if got := a.promptsConfStatus(); got != want {
 		t.Fatalf("status: got %q want %q", got, want)
 	}
@@ -209,9 +209,9 @@ func TestUserPromptRefAndDisliked(t *testing.T) {
 	if !strings.Contains(out, "legacy fragment text") {
 		t.Fatalf("存量文本应原样: %s", out)
 	}
-	// 方向词字段: cat 方向词全文(种子含素材段)
-	if !strings.Contains(out, `"方向词"`) || !strings.Contains(out, "cozy windowsill") {
-		t.Fatalf("方向词全文缺失: %s", out)
+	// 方向词字段: 结构断言(词条提示词内容随管理面板编辑常变, 不做内容级断言)
+	if !strings.Contains(out, `"方向词":["subject(`) || strings.Contains(out, `"方向词":[]`) {
+		t.Fatalf("方向词字段缺失或为空: %s", out)
 	}
 	if strings.Contains(out, "组合参考片段") {
 		t.Fatal("旧字段名应已废弃")

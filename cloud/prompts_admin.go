@@ -21,11 +21,12 @@ import (
 )
 
 var (
-	prIDRe      = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,39}$`)
-	prBackupRe  = regexp.MustCompile(`^prompts-\d{10,}\.json$`)
-	prBackupsN  = 10    // 备份保留份数
-	prMaxPrompt = 16384 // 单词条方向词上限(含并入的素材段)
-	prMaxSys    = 16384 // 系统提示词上限
+	prIDRe        = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,39}$`)
+	prBackupRe    = regexp.MustCompile(`^prompts-\d{10,}\.json$`)
+	prBackupsN    = 10    // 备份保留份数
+	prMaxPrompt   = 16384 // 单词条方向词上限(含并入的素材段)
+	prMaxFallback = 512   // 回退精简词上限(LLM 超时直接发给出图机的短语)
+	prMaxSys      = 16384 // 系统提示词上限
 )
 
 // ---------- GET: 编辑器视图 ----------
@@ -35,6 +36,7 @@ type prEntry struct {
 	ID       string   `json:"id"`
 	Name     string   `json:"name"`
 	Prompt   string   `json:"prompt"`
+	Fallback string   `json:"fallback,omitempty"`
 	Free     bool     `json:"free,omitempty"`
 	Status   string   `json:"status"` // same | changed | added
 	PackRefs []string `json:"pack_refs,omitempty"`
@@ -138,7 +140,7 @@ func (a *API) buildPromptsView() prView {
 		for _, v := range d.Values {
 			e := prEntry{
 				Dim: d.ID, ID: v.ID, Name: v.NameCN,
-				Prompt: v.Prompt, Free: v.Free,
+				Prompt: v.Prompt, Fallback: v.Fallback, Free: v.Free,
 				PackRefs: packs[d.ID+"/"+v.ID],
 				UserRefs: refs[d.ID+"/"+v.ID],
 			}
@@ -275,6 +277,9 @@ func validatePrompts(c promptsConf) error {
 			}
 			if len(v.Prompt) > prMaxPrompt {
 				return fmt.Errorf("词条 %s 的方向词过长(%d>%d)", v.ID, len(v.Prompt), prMaxPrompt)
+			}
+			if len(v.Fallback) > prMaxFallback {
+				return fmt.Errorf("词条 %s 的回退短语过长(%d>%d)", v.ID, len(v.Fallback), prMaxFallback)
 			}
 			if strings.TrimSpace(v.Name) == "" || len([]rune(v.Name)) > 40 {
 				return fmt.Errorf("词条 %s 需要 1~40 字中文名", v.ID)

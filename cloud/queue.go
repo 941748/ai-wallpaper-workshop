@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"wallpaper/cloud/store"
@@ -32,11 +33,20 @@ func (q *queue) Run(ctx context.Context) {
 }
 
 func (q *queue) tick(ctx context.Context) {
-	// 代理卡死回收: 认领后 10 分钟未回报(进程死亡/断网) → 明确失败(失败后进入可重领窗口)
-	if n, err := q.st.FailStaleRunning(time.Now().Add(-10 * time.Minute)); err != nil {
+	// 代理卡死回收: 认领后 10 分钟未回报(进程死亡/断网) → 明确失败(失败后进入可重领窗口);
+	// 清单带认领机器名, 多出图机时一眼定位是哪台掉了
+	if stale, err := q.st.FailStaleRunning(time.Now().Add(-10 * time.Minute)); err != nil {
 		q.logf("卡死任务回收失败: %v", err)
-	} else if n > 0 {
-		q.logf("代理未回报, %d 个任务标记失败(出图机离线或渲染超时)", n)
+	} else if len(stale) > 0 {
+		detail := make([]string, 0, len(stale))
+		for _, j := range stale {
+			owner := j.AgentID
+			if owner == "" {
+				owner = "未知"
+			}
+			detail = append(detail, j.JobID+"("+owner+")")
+		}
+		q.logf("%d 个任务标记失败(出图机离线或渲染超时): %s", len(stale), strings.Join(detail, ", "))
 		if m, err := q.st.DropPregensForFailed(); err == nil && m > 0 {
 			q.logf("清理失败任务残留预生成行: %d", m)
 		}

@@ -55,7 +55,7 @@ func TestClientTickAgainstRealCloud(t *testing.T) {
 				return
 			case <-tk.C:
 			}
-			job, err := ts.st.ClaimNextJob()
+			job, err := ts.st.ClaimNextJob("test-agent")
 			if err != nil || job == nil {
 				continue
 			}

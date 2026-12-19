@@ -920,6 +920,8 @@ function prEditRow(e) {
     '</div>' +
     '<div class="mut11" style="margin-bottom:3px">方向词 (给 MiMo 的参考全文; 自由多行, 素材已并入; 按方向词要求自由发挥)</div>' +
     '<textarea class="pta" id="prEPrompt" rows="4" spellcheck="false">' + promptVal + '</textarea>' +
+    '<div class="mut11" style="margin:8px 0 3px">回退短语 (可选; LLM 超时直接发给出图机的精简词, 中英随词条; 留空 = 方向词首行)</div>' +
+    '<input class="pti" id="prEFb" style="width:100%" spellcheck="false" value="' + esc(isNew ? '' : (e.fallback || '')) + '">' +
     '<div class="row" style="gap:8px;margin-top:9px">' +
     '<button class="tbtn pri" data-act="save">保存此词条</button>' +
     '<button class="tbtn" data-act="cancel">取消</button>' +
@@ -978,11 +980,13 @@ async function prDoEdit(id) {
   const newDim = (document.getElementById('prEDim') || {}).value;
   const name = ((document.getElementById('prEName') || {}).value || '').trim();
   const prompt = (document.getElementById('prEPrompt') || {}).value;
+  const fb = ((document.getElementById('prEFb') || {}).value || '').trim();
   if (isNew) {
     const nid = (newId || '').trim();
     if (!/^[a-z][a-z0-9_-]{0,39}$/.test(nid)) { prAsk('无法保存', '<div class="bad">ID 须小写字母开头, 可含数字/_/-, ≤40字符</div>', '知道了', true); return; }
     if (!name || name.length > 40) { prAsk('无法保存', '<div class="bad">中文名需 1~40 字</div>', '知道了', true); return; }
     if (!prompt.trim()) { prAsk('无法保存', '<div class="bad">方向词不能为空</div>', '知道了', true); return; }
+    if (fb.length > 512) { prAsk('无法保存', '<div class="bad">回退短语过长(≤512字符)</div>', '知道了', true); return; }
     if (prFind(nid)) { prAsk('无法保存', '<div class="bad">ID 已存在: ' + esc(nid) + '</div>', '知道了', true); return; }
     const sum = '<div>新增词条</div><div class="sump">ID: <code>' + esc(nid) + '</code><br>维度: ' + esc(newDim) +
       '<br>中文名: ' + esc(name) + '<br>方向词: ' + esc(prompt.substring(0, 150)) + (prompt.length > 150 ? '…' : '') + '</div>';
@@ -991,19 +995,21 @@ async function prDoEdit(id) {
     const d = (PRW.dimensions || []).find(x => x.id === newDim);
     if (!d) { prAsk('无法保存', '<div class="bad">维度不存在: ' + esc(newDim) + '</div>', '知道了', true); return; }
     d.values = d.values || [];
-    d.values.push({ id: nid, name: name, prompt: prompt, free: true });
+    d.values.push({ id: nid, name: name, prompt: prompt, fallback: fb, free: true });
   } else {
     if (!name || name.length > 40) { prAsk('无法保存', '<div class="bad">中文名需 1~40 字</div>', '知道了', true); return; }
     if (!prompt.trim()) { prAsk('无法保存', '<div class="bad">方向词不能为空</div>', '知道了', true); return; }
     const sum = '<div>修改词条「' + esc(e.name) + '」(<code>' + esc(e.id) + ')</code></div><div class="sump">' +
       (name !== (e.name || '') ? '中文名: ' + esc(e.name || '(空)') + ' → ' + esc(name) + '<br>' : '') +
-      (prompt !== (e.prompt || '') ? '方向词: ' + esc((e.prompt || '(空)').substring(0, 120)) + ' → ' + esc(prompt.substring(0, 120)) + (prompt.length > 120 ? '…' : '') : '') + '</div>';
+      (prompt !== (e.prompt || '') ? '方向词: ' + esc((e.prompt || '(空)').substring(0, 120)) + ' → ' + esc(prompt.substring(0, 120)) + (prompt.length > 120 ? '…' : '') + '<br>' : '') +
+      (fb !== (e.fallback || '') ? '回退短语: ' + esc(e.fallback || '(空)') + ' → ' + esc(fb || '(空)') : '') + '</div>';
     if (!(await prAsk('确认修改?', sum, '确认保存'))) return;
     const d = (PRW.dimensions || []).find(x => x.id === e.dim);
     const v = d && (d.values || []).find(x => x.id === e.id);
     if (!v) { prAsk('保存失败', '<div class="bad">工作副本中找不到词条</div>', '知道了', true); return; }
     v.name = name;
     v.prompt = prompt;
+    v.fallback = fb;
   }
   await prSave();
 }
@@ -2128,29 +2134,73 @@ func (a *API) schedStatusText() string {
 	}
 }
 
-// agentStatusText 看板用: 出图机代理在线状态(最近一次 claim/rendered 请求时间)。
+// agentStatusText 看板用: 出图机代理在线状态(每台最近一次 claim/rendered 请求时间)。
+// 心跳源合并: DB(m017 agent_state, 面板进程/服务重启后视角) ∪ 服务进程内存(更新鲜),
+// 按 agent_id 取较新; 单台保持原格式, 多台逐台列出(机器名 · 状态)。
 func (a *API) agentStatusText() string {
-	ts := a.agentSeen.Load()
-	ver := a.agentVersion()
-	if ts == 0 {
-		// 面板进程(或服务进程刚起未见心跳): 回读持久化副本(m015 agent_state)
-		if dbTS, dbVer, ok := a.st.AgentState(); ok {
-			ts, ver = dbTS, dbVer
+	type seen struct {
+		ts  int64
+		ver string
+	}
+	merge := map[string]seen{}
+	if rows, err := a.st.AgentStates(); err == nil {
+		for _, r := range rows {
+			merge[r.ID] = seen{ts: r.LastSeen, ver: r.Version}
 		}
 	}
-	if ts == 0 {
+	a.agentMu.Lock()
+	for id, ts := range a.agentSeen {
+		cur := merge[id]
+		if ts > cur.ts {
+			cur.ts = ts
+		}
+		if v := a.agentVer[id]; v != "" {
+			cur.ver = v
+		}
+		merge[id] = cur
+	}
+	for id, v := range a.agentVer { // 内存已报版本但尚未落库的台
+		if _, ok := merge[id]; !ok && v != "" {
+			merge[id] = seen{ver: v}
+		}
+	}
+	a.agentMu.Unlock()
+
+	if len(merge) == 0 {
 		return "未连接"
 	}
-	d := time.Since(time.Unix(ts, 0))
-	switch {
-	case d < 2*time.Minute:
-		if ver != "" {
-			return fmt.Sprintf("在线 · v%s · %d秒前", ver, int(d.Seconds()))
-		}
-		return fmt.Sprintf("在线 · %d秒前", int(d.Seconds()))
-	case d < time.Hour:
-		return fmt.Sprintf("离线 · %d分钟前", int(d.Minutes()))
-	default:
-		return fmt.Sprintf("离线 · %d小时前", int(d.Hours()))
+	ids := make([]string, 0, len(merge))
+	for id := range merge {
+		ids = append(ids, id)
 	}
+	sort.Strings(ids)
+	line := func(id string, s seen) string {
+		if s.ts == 0 {
+			if s.ver != "" {
+				return fmt.Sprintf("%s 未连接(v%s)", id, s.ver)
+			}
+			return id + " 未连接"
+		}
+		d := time.Since(time.Unix(s.ts, 0))
+		switch {
+		case d < 2*time.Minute:
+			if s.ver != "" {
+				return fmt.Sprintf("%s 在线·v%s·%d秒前", id, s.ver, int(d.Seconds()))
+			}
+			return fmt.Sprintf("%s 在线·%d秒前", id, int(d.Seconds()))
+		case d < time.Hour:
+			return fmt.Sprintf("%s 离线·%d分钟前", id, int(d.Minutes()))
+		default:
+			return fmt.Sprintf("%s 离线·%d小时前", id, int(d.Hours()))
+		}
+	}
+	if len(ids) == 1 {
+		// 单台: 去掉机器名前缀, 兼容既有看板文案
+		return strings.TrimPrefix(line(ids[0], merge[ids[0]]), ids[0]+" ")
+	}
+	parts := make([]string, 0, len(ids))
+	for _, id := range ids {
+		parts = append(parts, line(id, merge[id]))
+	}
+	return strings.Join(parts, "; ")
 }

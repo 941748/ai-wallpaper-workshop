@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
-	"sync/atomic"
+	"sync"
+	"time"
 
 	"wallpaper/cloud/llm"
 	"wallpaper/cloud/store"
@@ -31,23 +33,101 @@ type API struct {
 	adminToken string
 	version    string
 	logf       func(string, ...any)
-	panelAddr  string        // P3: 面板进程地址(cloud 侧管理路由反代目标; 空=直连, 测试/单进程开发用)
-	jobNotify  chan struct{} // SSE 任务唤醒(chan容量1, notifyNewJob 非阻塞合并信号)
+	panelAddr  string          // P3: 面板进程地址(cloud 侧管理路由反代目标; 空=直连, 测试/单进程开发用)
+	jobNotify  *jobBroadcaster // SSE 任务门铃广播(每连接独立订阅, 多出图机各收各的; nil=安全空操作)
 
 	genHour, genDay int
 	llmHour, llmDay int
 	androidGenDay   int          // 安卓端独立出图日配额(与 PC 同账号但分开计数)
-	agentSeen       atomic.Int64 // 代理最近一次请求( Unix 秒; 0=从未连接), 供 health/看板
-	agentVer        atomic.Value // string: 代理自报版本(claim 携带)
-	agentPersisted  atomic.Int64 // 心跳上次落库时刻( Unix 秒, 节流 ≥30s 写 agent_state )
+
+	agentMu        sync.Mutex         // 以下三表按 agentID(机器名) 分台, 互不覆盖
+	agentSeen      map[string]int64   // agentID → 最近一次请求( Unix 秒; 无=从未连接), 供 health/看板
+	agentVer       map[string]string  // agentID → 代理自报版本(claim 携带)
+	agentPersisted map[string]int64   // agentID → 心跳上次落库时刻( Unix 秒, 节流 ≥30s 写 agent_state )
 }
 
-// agentVersion 代理自报版本(空=未上报)。
-func (a *API) agentVersion() string {
-	if v, ok := a.agentVer.Load().(string); ok {
-		return v
+// jobBroadcaster SSE 任务门铃广播: 每条连接订阅独立 chan(容量1), 入队时逐个非阻塞投递——
+// 多出图机并发在线时各自即时唤醒, 不再竞争单 channel(单 channel 只有先到的连接能收到)。
+type jobBroadcaster struct {
+	mu   sync.Mutex
+	subs map[chan struct{}]struct{}
+}
+
+func newJobBroadcaster() *jobBroadcaster {
+	return &jobBroadcaster{subs: make(map[chan struct{}]struct{})}
+}
+
+// subscribe 订阅任务唤醒(调用方负责在流结束时 unsubscribe)。
+func (b *jobBroadcaster) subscribe() chan struct{} {
+	ch := make(chan struct{}, 1)
+	b.mu.Lock()
+	b.subs[ch] = struct{}{}
+	b.mu.Unlock()
+	return ch
+}
+
+func (b *jobBroadcaster) unsubscribe(ch chan struct{}) {
+	b.mu.Lock()
+	delete(b.subs, ch)
+	b.mu.Unlock()
+}
+
+// notify 向全部订阅者非阻塞投递(容量1, 信号合并)。
+func (b *jobBroadcaster) notify() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for ch := range b.subs {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
 	}
-	return ""
+}
+
+// agentVersion 代理自报版本(多台去重按字典序拼接; 空=未上报)。
+func (a *API) agentVersion() string {
+	a.agentMu.Lock()
+	defer a.agentMu.Unlock()
+	if len(a.agentVer) == 0 {
+		return ""
+	}
+	uniq := make([]string, 0, len(a.agentVer))
+	seen := map[string]bool{}
+	for _, v := range a.agentVer {
+		if v != "" && !seen[v] {
+			seen[v] = true
+			uniq = append(uniq, v)
+		}
+	}
+	sort.Strings(uniq)
+	return strings.Join(uniq, ",")
+}
+
+// agentIDOf 请求头 X-Agent-Id(aw-agent 上报机器名); 空=旧版代理, 归一 default。
+func agentIDOf(r *http.Request) string {
+	if id := strings.TrimSpace(r.Header.Get("X-Agent-Id")); id != "" {
+		return id
+	}
+	return "default"
+}
+
+// touchAgentMem 刷新内存心跳(服务进程口径; 面板进程看板回读 DB)。
+func (a *API) touchAgentMem(id string, now int64) {
+	a.agentMu.Lock()
+	a.agentSeen[id] = now
+	a.agentMu.Unlock()
+}
+
+// agentSeenAny 是否任一出图机在线(health render_ok: 多机任一在10分钟内即可出图)。
+func (a *API) agentSeenAny(within time.Duration) bool {
+	a.agentMu.Lock()
+	defer a.agentMu.Unlock()
+	for _, ts := range a.agentSeen {
+		if ts > 0 && time.Since(time.Unix(ts, 0)) < within {
+			return true
+		}
+	}
+	return false
 }
 
 // Routes 注册全部路由(Go 1.22 方法路由)。

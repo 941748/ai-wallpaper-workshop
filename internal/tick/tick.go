@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math/rand"
 	"net"
 	"os"
 	"path/filepath"
@@ -411,9 +410,12 @@ func RunOnce(ctx context.Context, env Env) error {
 		if env.Force {
 			WriteProgress(env.Dir, "plan") // 现场出图才有规划阶段(池命中路径不经过此处, 天然跳过)
 		}
-		// 提示词: 云端 LLM 优先, 失败回退本地引擎
+		// 提示词: 只信云端(负责人 2026-12-19: 废除本地拼装, 裸标签任务根除);
+		// 规划硬顶 60s(对齐客户端 PlanTimeout 与服务端 50s 预算; 原 30s 会在服务端 LLM 慢时
+		// 提前取消请求触发回退, 与安卓 withTimeout 30s 同病, 一并放宽)
+		planOK := false
 		if cloudOK {
-			nCtx, cancelN := context.WithTimeout(ctx, 30*time.Second) // 规划硬顶(线上 p95≈13s, 超时回本地引擎)
+			nCtx, cancelN := context.WithTimeout(ctx, 60*time.Second)
 			nr, err := cc.NextPrompt(nCtx, cloud.NextReq{
 				ProfileVersion: cfg.ProfileVer,
 				Profile:        profile.Weights,
@@ -439,19 +441,18 @@ func RunOnce(ctx context.Context, env Env) error {
 					genW, genH = nr.Width, nr.Height
 				}
 				st.Log("tick: 云端 LLM 提示词 (reason=%s)", nr.Reason)
+				planOK = true
+			} else if err != nil {
+				st.Log("tick: 云端取提示词失败(%v), 本轮跳过", err)
 			} else {
-				if err != nil {
-					st.Log("tick: 云端取提示词失败(%v), 回退本地引擎", err)
-				}
-				spec = localSpec(env.Dir, profile, history, now, forceShake)
+				st.Log("tick: 云端提示词为空, 本轮跳过")
 			}
 		} else {
-			spec = localSpec(env.Dir, profile, history, now, forceShake)
+			st.Log("tick: 云端不可用, 本轮跳过")
 		}
 
-		if strings.TrimSpace(spec.Positive) == "" {
-			// 词典缓存缺失且云端计划失败: 本轮放弃, 绝不提交空提示词
-			st.Log("tick: 词典未就绪且云端计划失败, 本轮跳过")
+		if !planOK {
+			// 计划失败: 本轮放弃(池图照换不受影响), 绝不提交本地拼装的提示词
 			out.Detail = cloudLostText
 		} else {
 			params := backend.GenParams{
@@ -605,21 +606,6 @@ func handleSatisfaction(env Env, cfg *config.Config, st *store.Store, now time.T
 }
 
 // ---------- 出图与提示词 ----------
-
-// localSpec 本地计划兜底(云端计划失败时): 词典/包来自磁盘缓存(标签级, 服务端下发时落盘)。
-// 缓存缺失(断网首装)时 Compose 返回空 Spec, 调用方按计划失败处理、本轮跳过。
-func localSpec(dir string, profile *config.Profile, history []prompt.HistoryEntry, now time.Time, forceShake bool) prompt.Spec {
-	var opt prompt.Options
-	opt.ForceShake = forceShake
-	opt.History = history
-	if cd, err := cloud.LoadDictCache(dir); err == nil {
-		opt.Dict, opt.Packs = cd.Taxonomy()
-	}
-	rng := rand.New(rand.NewSource(now.UnixNano()))
-	spec := prompt.Compose(profile, rng, opt)
-	spec.ShakeTurn = forceShake
-	return spec
-}
 
 // generateWithRetry 出图 + 质量自检; 失败换种子重试一次。返回成品与成功任务的 jobId。
 func generateWithRetry(ctx context.Context, be backend.ImageBackend, params backend.GenParams) ([]byte, string, error) {

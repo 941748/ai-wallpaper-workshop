@@ -120,6 +120,8 @@ var migrations = []migration{
 	{14, m014DeviceManufacturer},
 	{15, m015AgentState},
 	{16, m016SchedState},
+	{17, m017AgentMulti},
+	{18, m018JobAgent},
 }
 
 // m001BaselineSchema 基线表结构(全部 IF NOT EXISTS, 对新库建表/对旧库无操作)。
@@ -815,6 +817,7 @@ type Job struct {
 	WorkflowID string
 	ImagePath  string
 	OssKey     string // OSS 对象键(非空=图片在 OSS, 下发302签名URL)
+	AgentID    string // 认领者(出图机机器名; 空=旧任务或旧版代理所领)
 }
 
 // CreateJob 建任务。
@@ -830,11 +833,11 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 // Job 查询任务。
 func (s *Store) Job(id string) (*Job, error) {
 	row := s.db.QueryRow(`SELECT job_id, user_id, kind, priority, status, COALESCE(error,''),
-positive, negative, COALESCE(combo,''), width, height, seed, workflow_id, COALESCE(image_path,''), COALESCE(oss_key,'')
+positive, negative, COALESCE(combo,''), width, height, seed, workflow_id, COALESCE(image_path,''), COALESCE(oss_key,''), COALESCE(agent_id,'')
 FROM jobs WHERE job_id=?`, id)
 	var j Job
 	if err := row.Scan(&j.JobID, &j.UserID, &j.Kind, &j.Priority, &j.Status, &j.Error,
-		&j.Positive, &j.Negative, &j.Combo, &j.Width, &j.Height, &j.Seed, &j.WorkflowID, &j.ImagePath, &j.OssKey); err != nil {
+		&j.Positive, &j.Negative, &j.Combo, &j.Width, &j.Height, &j.Seed, &j.WorkflowID, &j.ImagePath, &j.OssKey, &j.AgentID); err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil
 		}
@@ -1149,10 +1152,13 @@ func m0010JobRender(db *sql.DB) error {
 	return nil
 }
 
-// ClaimNextJob 认领下一个待渲染任务(S3: 出图机代理渲染)。
-// normal 优先, 空了才给 idle(空闲预生成); 条件更新置 running 防重复认领。
+// ClaimNextJob 认领下一个待渲染任务(S3: 出图机代理渲染), 记认领者 agentID(机器名)。
+// normal 优先, 空了才给 idle(空闲预生成); 条件更新置 running 防重复认领——多出图机并发安全。
 // 可认领=queued 或过冷却的 failed(见 NextQueuedJob 窗口), 故更新守卫含 failed。
-func (s *Store) ClaimNextJob() (*Job, error) {
+func (s *Store) ClaimNextJob(agentID string) (*Job, error) {
+	if agentID == "" {
+		agentID = "default"
+	}
 	for i := 0; i < 3; i++ {
 		for _, idleOK := range []bool{false, true} {
 			job, err := s.NextQueuedJob(idleOK)
@@ -1162,12 +1168,13 @@ func (s *Store) ClaimNextJob() (*Job, error) {
 			if job == nil {
 				continue
 			}
-			res, err := s.db.Exec(`UPDATE jobs SET status='running', updated_at=? WHERE job_id=? AND status IN ('queued','failed')`,
-				time.Now().Format(timeFmt), job.JobID)
+			res, err := s.db.Exec(`UPDATE jobs SET status='running', agent_id=?, updated_at=? WHERE job_id=? AND status IN ('queued','failed')`,
+				agentID, time.Now().Format(timeFmt), job.JobID)
 			if err != nil {
 				return nil, err
 			}
 			if n, _ := res.RowsAffected(); n == 1 {
+				job.AgentID = agentID
 				return job, nil
 			}
 		}
@@ -1191,15 +1198,43 @@ WHERE status IN ('queued','failed') AND created_at < ? AND (error IS NULL OR err
 	return res.RowsAffected()
 }
 
+// StaleJob 卡死回收清单项(job + 认领机器名), 供日志定位是哪台出图机掉了。
+type StaleJob struct {
+	JobID   string
+	AgentID string
+}
+
 // FailStaleRunning 代理卡死回收: 认领后超时未回报 → 明确失败(出图机离线或渲染超时),
-// 客户端凭失败状态走断点续传/重试, 不会无限等待。
-func (s *Store) FailStaleRunning(cutoff time.Time) (int64, error) {
-	res, err := s.db.Exec(`UPDATE jobs SET status='failed', error='出图机离线或渲染超时', updated_at=?
-WHERE status='running' AND updated_at < ?`, time.Now().Format(timeFmt), cutoff.Format(timeFmt))
+// 客户端凭失败状态走断点续传/重试, 不会无限等待。返回被回收清单(含认领者)。
+func (s *Store) FailStaleRunning(cutoff time.Time) ([]StaleJob, error) {
+	cut := cutoff.Format(timeFmt)
+	rows, err := s.db.Query(`SELECT job_id, COALESCE(agent_id,'') FROM jobs WHERE status='running' AND updated_at < ?`, cut)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return res.RowsAffected()
+	var stale []StaleJob
+	for rows.Next() {
+		var j StaleJob
+		if err := rows.Scan(&j.JobID, &j.AgentID); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		stale = append(stale, j)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	if len(stale) == 0 {
+		return nil, nil
+	}
+	// 带 status='running' 守卫: 查询与更新之间被回报 done 的不会被误改
+	if _, err := s.db.Exec(`UPDATE jobs SET status='failed', error='出图机离线或渲染超时', updated_at=?
+WHERE status='running' AND updated_at < ?`, time.Now().Format(timeFmt), cut); err != nil {
+		return nil, err
+	}
+	return stale, nil
 }
 
 // ClearOssPending 启动迁移: S3 切换时清掉旧协议残留的 oss_pending(图在出图机 ComfyUI,
@@ -1293,19 +1328,42 @@ func m015AgentState(db *sql.DB) error {
 	return err
 }
 
-// TouchAgent 心跳落库(幂等单行; version 空=仅刷时间, 保留原版本号)。
-func (s *Store) TouchAgent(lastSeen int64, version string) error {
-	_, err := s.db.Exec(`INSERT INTO agent_state(id, last_seen, version) VALUES(1, ?, ?)
-ON CONFLICT(id) DO UPDATE SET last_seen=excluded.last_seen,
+// TouchAgent 心跳落库(按 agent_id 多行 upsert; version 空=仅刷时间, 保留原版本号;
+// 空 agent_id 归一为 default, 兼容旧版代理未报机器名)。
+func (s *Store) TouchAgent(agentID string, lastSeen int64, version string) error {
+	if agentID == "" {
+		agentID = "default"
+	}
+	_, err := s.db.Exec(`INSERT INTO agent_state(agent_id, last_seen, version) VALUES(?, ?, ?)
+ON CONFLICT(agent_id) DO UPDATE SET last_seen=excluded.last_seen,
   version=CASE WHEN excluded.version<>'' THEN excluded.version ELSE agent_state.version END`,
-		lastSeen, version)
+		agentID, lastSeen, version)
 	return err
 }
 
-// AgentState 读心跳(面板进程看板用); ok=false 表示从未上报。
-func (s *Store) AgentState() (lastSeen int64, version string, ok bool) {
-	err := s.db.QueryRow(`SELECT last_seen, version FROM agent_state WHERE id=1`).Scan(&lastSeen, &version)
-	return lastSeen, version, err == nil
+// AgentRow 一台出图机的心跳。
+type AgentRow struct {
+	ID       string
+	LastSeen int64
+	Version  string
+}
+
+// AgentStates 读全部出图机心跳(按 id 排序; 面板进程看板用)。
+func (s *Store) AgentStates() ([]AgentRow, error) {
+	rows, err := s.db.Query(`SELECT agent_id, last_seen, version FROM agent_state ORDER BY agent_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AgentRow
+	for rows.Next() {
+		var a AgentRow
+		if err := rows.Scan(&a.ID, &a.LastSeen, &a.Version); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
 }
 
 // m016SchedState 调度心跳(P3 拆分后面板跨进程看队列状态): cloud 进程 queue 每 tick 落库,
@@ -1330,6 +1388,55 @@ func (s *Store) SchedTick() (int64, bool) {
 	var t int64
 	err := s.db.QueryRow(`SELECT last_tick FROM sched_state WHERE id=1`).Scan(&t)
 	return t, err == nil
+}
+
+// m017AgentMulti 出图机多机心跳: agent_state 由单行(CHECK id=1)改按 agent_id 多行,
+// 旧单行心跳迁为 agent_id='default' 保留看板可见性(旧版代理未报机器名)。
+func m017AgentMulti(db *sql.DB) error {
+	var hasID int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('agent_state') WHERE name='agent_id'`).Scan(&hasID); err != nil {
+		return err
+	}
+	if hasID > 0 {
+		return nil // 已是多行结构(幂等重放)
+	}
+	var ts int64
+	var ver string
+	err := db.QueryRow(`SELECT last_seen, version FROM agent_state WHERE id=1`).Scan(&ts, &ver)
+	migrated := err == nil
+	if err != nil && err != sql.ErrNoRows {
+		return err
+	}
+	if _, err := db.Exec(`DROP TABLE agent_state`); err != nil {
+		return err
+	}
+	if _, err := db.Exec(`CREATE TABLE agent_state (
+  agent_id  TEXT PRIMARY KEY,
+  last_seen INTEGER NOT NULL,
+  version   TEXT NOT NULL DEFAULT ''
+)`); err != nil {
+		return err
+	}
+	if migrated {
+		if _, err := db.Exec(`INSERT OR IGNORE INTO agent_state(agent_id, last_seen, version) VALUES('default', ?, ?)`, ts, ver); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// m018JobAgent jobs 加认领者 agent_id: 渲染回报归属校验 + 卡死回收日志定位机器;
+// 空=旧任务或旧版代理所领(不参与校验)。
+func m018JobAgent(db *sql.DB) error {
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('jobs') WHERE name='agent_id'`).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return nil
+	}
+	_, err := db.Exec(`ALTER TABLE jobs ADD COLUMN agent_id TEXT NOT NULL DEFAULT ''`)
+	return err
 }
 
 // JobCounts 队列即时计数(待领/渲染中), 面板系统页用。

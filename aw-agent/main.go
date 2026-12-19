@@ -47,7 +47,8 @@ import (
 
 // Version 当前代理版本(S3 版本管理: 发版时改这里, 与 Gitee tag agent-vX 对应)。
 // v1.1.0: P5——按物理尺寸自算渲染尺寸(max_side 限宽)并放大回物理再上传。
-const Version = "1.1.1"
+// v1.2.0: 多出图机——所有请求上报 X-Agent-Id(机器名), 云端按台记心跳/任务归属。
+const Version = "1.2.0"
 
 type ossConf struct {
 	AkID     string `json:"ak_id"`
@@ -87,6 +88,7 @@ var (
 	renderBusy atomic.Bool // 渲染中不执行自更新退出
 	wfDir      string
 	comfyBase  string
+	agentID    string // 机器名(X-Agent-Id): 心跳/认领/回报归属标识, 多出图机分台记录
 	// 跨境链路高RTT/丢包: Go 默认握手10s 实测频发 TLS handshake timeout → 放宽 30s; 拨号20s, TCP保活30s
 	httpTr = &http.Transport{
 		DialContext:         (&net.Dialer{Timeout: 20 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
@@ -132,7 +134,11 @@ func main() {
 	if wfDir == "" {
 		wfDir = exeDir // 默认与 exe 同目录平铺(避免子目录混乱; 可用 workflow_dir 覆盖)
 	}
-	log.Printf("aw-agent v%s | 服务端 %s | OSS %s/%s | 工作流目录 %s", Version, cfg.Server, cfg.Oss.Bucket, cfg.Oss.Endpoint, wfDir)
+	agentID, _ = os.Hostname() // 机器名: 多出图机时云端心跳/认领/回报按台区分
+	if agentID == "" {
+		agentID = "unknown"
+	}
+	log.Printf("aw-agent v%s | 机器 %s | 服务端 %s | OSS %s/%s | 工作流目录 %s", Version, agentID, cfg.Server, cfg.Oss.Bucket, cfg.Oss.Endpoint, wfDir)
 	if cfg.ComfyuiCmd != "" {
 		log.Printf("看门狗拉起命令: %s", cfg.ComfyuiCmd)
 	}
@@ -273,6 +279,7 @@ func sseSession() error {
 	}
 	req.Header.Set("Authorization", "Bearer "+cfg.AgentToken)
 	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("X-Agent-Id", agentID)
 	resp, err := sseHttpc.Do(req)
 	if err != nil {
 		return fmt.Errorf("服务端不可达: %w", err)
@@ -416,6 +423,7 @@ func agentPostOnce(path string, payload any, out any) error {
 	}
 	req.Header.Set("Authorization", "Bearer "+cfg.AgentToken)
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Agent-Id", agentID)
 	resp, err := httpc.Do(req)
 	if err != nil {
 		return fmt.Errorf("服务端不可达: %w", err)
@@ -767,6 +775,7 @@ func agentGet(path string, out any) error {
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+cfg.AgentToken)
+	req.Header.Set("X-Agent-Id", agentID)
 	resp, err := httpc.Do(req)
 	if err != nil {
 		return fmt.Errorf("服务端不可达: %w", err)

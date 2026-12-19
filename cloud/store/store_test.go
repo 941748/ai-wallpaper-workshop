@@ -197,29 +197,60 @@ VALUES('h1','u1','2026-01-01T00:00:00Z'),('h1','u1','2026-01-02T00:00:00Z'),('h2
 	}
 }
 
-// TestAgentState m015 心跳单行读写: 空版本只刷时间、保留原版本(面板看板 KPI 数据源)。
+// TestAgentState m017 心跳多行读写: 按 agent_id 分台互不覆盖、空版本保留原版本、
+// 空 id 归 default(面板看板 KPI 数据源)。
 func TestAgentState(t *testing.T) {
 	s, err := Open(t.TempDir() + "/a.db")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if _, _, ok := s.AgentState(); ok {
-		t.Fatal("初始应无心跳")
+	if rows, err := s.AgentStates(); err != nil || len(rows) != 0 {
+		t.Fatalf("初始应无心跳: rows=%v err=%v", rows, err)
 	}
-	if err := s.TouchAgent(100, "v1.1.0"); err != nil {
+	if err := s.TouchAgent("pc-a", 100, "v1.2.0"); err != nil {
 		t.Fatal(err)
 	}
-	ts, ver, ok := s.AgentState()
-	if !ok || ts != 100 || ver != "v1.1.0" {
-		t.Fatalf("got ts=%d ver=%q ok=%v", ts, ver, ok)
-	}
-	if err := s.TouchAgent(200, ""); err != nil {
+	if err := s.TouchAgent("pc-b", 150, "v1.1.1"); err != nil {
 		t.Fatal(err)
 	}
-	ts, ver, _ = s.AgentState()
-	if ts != 200 || ver != "v1.1.0" {
-		t.Fatalf("空版本应保留原版本: ts=%d ver=%q", ts, ver)
+	rows, err := s.AgentStates()
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("两台应并存: rows=%v err=%v", rows, err)
+	}
+	byID := map[string]AgentRow{}
+	for _, r := range rows {
+		byID[r.ID] = r
+	}
+	if a := byID["pc-a"]; a.LastSeen != 100 || a.Version != "v1.2.0" {
+		t.Fatalf("pc-a 心跳被覆盖: %+v", a)
+	}
+	if b := byID["pc-b"]; b.LastSeen != 150 || b.Version != "v1.1.1" {
+		t.Fatalf("pc-b 心跳被覆盖: %+v", b)
+	}
+	// 空版本只刷时间、保留原版本
+	if err := s.TouchAgent("pc-a", 200, ""); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ = s.AgentStates()
+	for _, r := range rows {
+		if r.ID == "pc-a" && (r.LastSeen != 200 || r.Version != "v1.2.0") {
+			t.Fatalf("空版本应保留原版本: %+v", r)
+		}
+	}
+	// 空 agent_id 归一 default(旧版代理兼容)
+	if err := s.TouchAgent("", 300, ""); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ = s.AgentStates()
+	found := false
+	for _, r := range rows {
+		if r.ID == "default" && r.LastSeen == 300 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("空 id 应落 default 行: %v", rows)
 	}
 }
 
@@ -241,7 +272,7 @@ func TestTaskWaitPolicy(t *testing.T) {
 		time.Now().Add(-25*time.Hour).Format(timeFmt)); err != nil {
 		t.Fatal(err)
 	}
-	if j, err := s.ClaimNextJob(); err != nil || j != nil {
+	if j, err := s.ClaimNextJob("t1"); err != nil || j != nil {
 		t.Fatalf("超时 queued 不应认领: j=%v err=%v", j, err)
 	}
 
@@ -249,7 +280,7 @@ func TestTaskWaitPolicy(t *testing.T) {
 	if err := s.CreateJob(Job{JobID: "job-b", UserID: "u1", Kind: "gen", Priority: "normal"}); err != nil {
 		t.Fatal(err)
 	}
-	j, err := s.ClaimNextJob()
+	j, err := s.ClaimNextJob("t1")
 	if err != nil || j == nil || j.JobID != "job-b" {
 		t.Fatalf("新 queued 应可认领: j=%v err=%v", j, err)
 	}
@@ -258,7 +289,7 @@ func TestTaskWaitPolicy(t *testing.T) {
 	if err := s.SetJobStatus("job-b", "failed", "boom", ""); err != nil {
 		t.Fatal(err)
 	}
-	if j, err := s.ClaimNextJob(); err != nil || j != nil {
+	if j, err := s.ClaimNextJob("t1"); err != nil || j != nil {
 		t.Fatalf("冷却内 failed 不应重领: j=%v err=%v", j, err)
 	}
 
@@ -267,7 +298,7 @@ func TestTaskWaitPolicy(t *testing.T) {
 		time.Now().Add(-15*time.Minute).Format(timeFmt)); err != nil {
 		t.Fatal(err)
 	}
-	j, err = s.ClaimNextJob()
+	j, err = s.ClaimNextJob("t1")
 	if err != nil || j == nil || j.JobID != "job-b" {
 		t.Fatalf("过冷却 failed 应可重领: j=%v err=%v", j, err)
 	}
@@ -284,7 +315,7 @@ func TestTaskWaitPolicy(t *testing.T) {
 	if st != "failed" || emsg == "" {
 		t.Fatalf("超时取消应标失败带原因: %s %q", st, emsg)
 	}
-	if j, err := s.ClaimNextJob(); err != nil || j != nil {
+	if j, err := s.ClaimNextJob("t1"); err != nil || j != nil {
 		t.Fatalf("取消后不应再认领: j=%v err=%v", j, err)
 	}
 	// 防重入: 第二次 sweep 不再命中(否则每 tick 重复取消刷日志, 真机演练踩过)
