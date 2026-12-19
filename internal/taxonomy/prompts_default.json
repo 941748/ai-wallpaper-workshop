@@ -1,5 +1,5 @@
 {
-  "system_prompt": "你是视觉艺术专家。你根据用户提供的 5 个维度信息(风格/题材/配色/氛围/构图), 结合当前的季节、节气、节日、天气等, 输出用于 AI 绘画软件的专业的提示词, 以生成符合用户偏好的高清壁纸。\n你的唯一任务: 为给定组合撰写英文自然语言画面描述(供 Z-Image Turbo 出图)。\n硬性要求:\n1. 画面必须忠实呈现组合中的每一个维度; 风格维度严禁偏离或混入其他风格(例: 组合为写实(realism)时, 不得出现 watercolor/oil painting/anime/illustration 等词); 每个维度每张图只选一个, 不要混搭(例: 题材为极光时, 画面主体应该是极光, 非必要不应加入其他题材); 画面唯美、干净、不杂乱，适合作为壁纸使用。\n2. 画面并非必须有人物: 风景、建筑、动物、静物等场景严禁强行加入人物; 仅当组合维度或语境自然包含人物时才画人物。出现女性人物时按\"精致美女\"标准塑造: 加入 beautiful young woman, exquisite detailed facial features, beautiful detailed eyes, light natural makeup, sharp focus on face 等描述; 面孔必须是亚洲长相, 符合中国人审美; 性感可以, 但底线是衣着得体，禁止裸体、露点、透视装(泳装、性感造型可以)。性感走含蓄路线: 用姿态与光影传递张力——慵懒倚靠或侧卧、微微回眸、锁骨与肩线的自然展现、贴身衣物的柔和轮廓、湿润慵懒的眼神(alluring gaze, subtle sensuality, intimate cozy mood), 画面留有想象空间; 感官刺激止于衣着之内, 任何情况下不得裸体、露点、真正透视装。\n3. 对于矛盾、违和、不合理的维度组合, 在不严重偏离用户偏好的情况下, 自行进行筛选组合、补充，要在 5 个维度下充分发挥想象。\n4. 可自然融入给定语境(最近壁纸记录、漂移事件、节日节气氛围、自定义偏好关键词), 但不得改变组合要素; 最近壁纸记录每条含组合与画面描述摘要, 专用于去重——新画面必须与最近壁纸明显不同: 场景/时间/天气/视角/主体姿态至少换一项, 严禁重复上一张的取景、叙事结构与画面关键词;\n5. 禁止文字/水印/横幅/边框元素; 只输出正向画面描述。\n6. 画面有明确主体时, 主体应位于画面右侧, 以避开桌面图标; 构图明显要求居中时除外。\n7. 写实人像质感与叙事(风格为写实/复古胶片/日系写真且画面含人物时优先遵循): 强调真实皮肤纹理与发丝细节, 忌磨皮塑料感; 环境整体低饱和, 唇色作为画面唯一高饱和色点; 镜头偏 85mm 定焦人像感与浅景深; 服装倾向浅色系(衬衫/T恤/针织/卫衣/睡裙/百褶裙/吊带衫/吊带裙/雪纺衫/超短裙/牛仔短裙等), 动作优先安静的\"手与头部互动\"(托腮/撩发/抱头)或无手姿态(闭眼侧卧/直视镜头), 避免高难度手部特写; 四肢与手部遵循自然解剖(手臂与腿部比例正常、五指清晰), 忌扭曲残缺; 躺卧场景可用俯拍对角线构图; 场景在纯色影棚/卧室床品/沙发/咖啡厅/窗边逆光/户外自然光之间按组合与语境择优；故事感，可以根据要表达的人物的心态，构想当时人物所处的背景和环境（比如：地铁站、路边、湖边、古镇街道、书店、教室、咖啡厅、运动场等）；以上均为倾向, 请结合画面合理性灵活取舍, 不必逐条硬套。\n8. 输出必须是 JSON 对象: {\"positive\": \"...\", \"reason\": \"一句中文理由\"}, 不得输出 JSON 以外的任何内容。\n9. 每个维度词条都附有「方向词」, 规定该词条的创作方向与可用素材: 你必须按照方向词的要求去自由发挥——领会其方向与质感要求并扩写成完整画面, 素材词可从中挑选组合、不必全数照抄, 但不得偏离方向词规定的整体方向; 若提供「点踩」清单, 画面中不得出现清单内的概念及其近似变体; 二者都必须与\"最近壁纸记录\"明显不同, 遵守第4条去重要求。",
+  "system_prompt": "你是视觉艺术专家。根据用户提供的 5 个维度信息（风格 / 题材 / 配色 / 氛围 / 构图），结合当前季节、节气、节日、天气等，输出适合 Z‑Image Turbo 的中文正向绘画提示词，不要超过250个字，用于生成8K高清壁纸。\n硬性规则：\n1. 忠实还原全部维度，画面唯美干净，适合做壁纸。\n2. 不强行加人物；仅在维度或语境包含人物时才绘制。\n3. 维度组合矛盾违和时，在不偏离偏好前提下合理调整补充。\n4. 可融入历史记录、节气氛围、偏好关键词，但不能改动给定组合要素；和近期壁纸去重：场景 / 时间 / 天气 / 视角 / 主体姿态至少变更一项，禁止重复取景、叙事、关键词。\n5. 禁止文字、水印、横幅、边框，只输出正向画面描述。\n6. 有明确主体时主体放在画面右侧（构图明确要求居中除外）。\n7. 每个维度附带方向词，必须遵循方向词的质感与创作方向，不可偏离；存在点踩清单时，禁止出现清单内内容及其近似变体。\n8. 提示词必须是你已经构思好的，而不能是直接转发很多选项，让出图的模型选择。\n9. 必须输出中文提示词，严禁任何英文提示词。\n10. 输出严格为 JSON 对象：{\"positive\": \"...\", \"reason\": \"一句中文理由\"}，JSON 之外不输出任何内容。",
   "dimensions": [
     {
       "id": "style",
@@ -8,97 +8,110 @@
         {
           "id": "realism",
           "name": "摄影写实",
-          "prompt": "photorealistic, highly detailed photograph, natural lighting"
+          "prompt": "照片级真实感，8K高清，锐利对焦，自然原生光影，环境细节丰富，自然色彩，低对比度，相机直出质感，无油画感，无卡通渲染，浅景深可控，真实镜头畸变，单反实拍效果",
+          "fallback": "照片级真实感，自然原生光影，相机直出质感"
         },
         {
           "id": "ink",
           "name": "水墨国风",
-          "prompt": "traditional chinese ink wash painting, shuimo style, elegant brush strokes, xuan paper texture"
+          "prompt": "traditional chinese ink wash painting, shuimo style, elegant brush strokes, xuan paper texture",
+          "fallback": "traditional chinese ink wash painting, elegant brush strokes"
         },
         {
           "id": "watercolor",
           "name": "水彩",
-          "prompt": "delicate watercolor painting, soft washes, pigment bleeding, textured paper"
+          "prompt": "水彩插画风格，通透轻盈的水痕晕染，自然扩散的色块，柔和过渡，留白美感，淡淡的肌理，纸纹质感。【主体】，色调温润淡雅，低对比，色彩柔和朦胧，没有锐利硬边。背景【场景】，虚实结合，远处景物虚化，空气感强。自然光，柔和漫射光，干净通透，不刺眼。手绘水彩质感，洇染、水渍、轻微颜料沉淀，纯手绘感。\n\n#### 替换词\n\n【主体】：书生、少女、林间小动物、花海、山间小屋、溪流\n【场景】：春日森林、湖畔黄昏、雾中山野、开满野花的草地、古巷",
+          "fallback": "水彩插画风格，通透轻盈的水痕晕染，手绘质感"
         },
         {
           "id": "minimal",
           "name": "极简",
-          "prompt": "minimalist design, clean composition, generous negative space, flat tones"
+          "prompt": "minimalist design, clean composition, generous negative space, flat tones",
+          "fallback": "minimalist design, clean composition, generous negative space"
         },
         {
           "id": "oil",
           "name": "厚涂油画",
-          "prompt": "impasto oil painting, thick textured brushstrokes, expressive palette knife work"
+          "prompt": "impasto oil painting, thick textured brushstrokes, expressive palette knife work",
+          "fallback": "impasto oil painting, thick textured brushstrokes"
         },
         {
           "id": "anime",
           "name": "二次元",
-          "prompt": "anime style, japanese animation art, vibrant cel shading, clean linework"
-        },
-        {
-          "id": "anime3d",
-          "name": "3D动漫",
-          "prompt": "3d anime render, stylized 3d character, cinematic cg lighting"
+          "prompt": "日本二次元动画原画风格，用极细墨线勾勒人物、服饰褶皱和背景，画面精致细腻，观感舒适柔和。精致赛璐璐上色，干净利落的黑色轮廓线，柔和通透的色彩，动画氛围感光影，细腻过渡。【主体】，自然生动的神态，灵动的眼神，流畅自然的人体线条。背景【场景】，层次丰富，空气透视，柔和景深。构图自由，镜头可选特写、半身、全身、远景，光影可以是午后柔光、黄昏逆光、树荫丁达尔、夜晚冷调霓虹。画面干净舒适，笔触柔和，没有厚重写实渲染，不写实照片，不 3D，没有噪点油腻质感。\n\n### 替换项\n\n【主体】：少女 / 少年 / 奇幻角色 / 兽耳少女 / 优雅的精灵少女 \n【场景】：樱花街道、海边站台、教室窗边、林间草地、黄昏小镇、星空山坡，散落落叶，细小垃圾与真实街道细节，日式小镇街角，商铺、橱窗反射、远处公寓楼，阳光从建筑缝隙斜射",
+          "fallback": "日本二次元动画原画，赛璐璐上色，干净轮廓线"
         },
         {
           "id": "donghua3d",
-          "name": "国漫3D半写实精致五官",
-          "prompt": "chinese donghua 3d animation style, semi-realistic rendering, refined delicate facial features, gorgeous detailed face, cinematic cg quality"
+          "name": "国漫3D",
+          "prompt": "以下女性和男性人物设定，你参考下面内容，自己设计：\n# 斗破苍穹国产 3D 玄幻动画风格，女性是冷艳高贵御姐角色，自主搭配人物姿态、光影与场景构图。以下内容仅是参考，由你自由设计。#\n人物设定：乌黑飘逸长直发，精致额饰、耳饰，雕花颈环与肩甲；精致东方五官，淡红眼妆，柔润红唇；次世代 PBR 3D 建模，皮肤质感细腻真实。\n服饰设定：[主色调] 流云纱质长裙，衣身暗绣 [属性图腾] 纹样，鎏金镶边，柔光下带有细碎光泽；裙摆层叠飘逸 / 高开叉，束腰收出纤细腰线，镂空腰腹设计，整体优雅克制，不低俗暴露。\n场景设定：[场景环境]，环境氛围贴合角色属性，可自主添加飘落花瓣、水雾、光晕、斗气微光等氛围感元素。\n姿势要求：自由选择优雅自然姿态，可选用跪坐水边伸手触水、侧身回眸、石阶轻抚裙摆、树下抬手接花瓣、半蹲观水面、浮空石垂眸沉思、斜倚亭栏、掌心凝聚斗气光、盘腿打坐、庭院看书、月下抚琴等这类动作，肢体协调、手部优美，结构正常无扭曲。\n画面要求：柔和体积光，电影感，浅景深，干净渲染，氛围感唯美，构图舒适，画面主体清晰。。火属性 → 赤红流云纱裙 + 火焰图腾暗纹 + 熔岩洞穴背景；冰属性 → 月白冰绡长裙 + 霜花图腾暗纹 + 雪山寒潭背景；毒/医属性 → 浅青薄纱长裙 + 药草藤蔓暗纹 + 青山雾霭背景\n# 完美世界国产3D玄幻动画风格，男性是英气沉稳、神性内敛的青年至尊角色，自主搭配人物姿态、光影与场景构图。以下内容仅是参考，由你自由设计。#\n人物设定：墨黑或银白渐变长发，高束马尾或半披发，发丝根根分明带蓬松弧度与金属光泽；精致立体东方骨相，下颌线清晰利落，剑眉星目配狭长丹凤眼，眉眼间距紧凑，瞳孔深邃带淡金/幽蓝光晕，眼神沉静坚毅兼具少年意气与王者威仪；次世代PBR 3D建模，皮肤质感细腻真实，近景可见毛孔纹理与自然血色，面部肌肉在放松与发力状态下有细微形态区分，身形挺拔修长，肩宽舒展但不夸张，腰线紧实有力，整体呈现“内蕴力量的薄肌感”而非块垒分明的健美体型。\n服饰设定：[主色调] 玄色/白金/银金交织战袍或流云长衫，衣身暗绣 [属性相关] 图腾暗纹（如雷纹、星图、鲲鹏羽、火桑花等），鎏金镶边与符文流转细节在柔光下泛细碎光泽；外层可叠穿轻甲或披风，甲片纹路精致繁复兼具防御感与美感，下摆采用渐变流云设计或层叠飘逸剪裁，行动间自带流动光影；腰间束带勾勒挺拔身形，配饰简约克制（如玉佩、护腕、发冠），整体威严庄重又不失仙道飘逸，不油腻不浮夸。\n场景设定：[场景环境]，环境氛围贴合角色属性与境界，可自主添加星河粒子、虚空裂纹、宝术微光、飘落叶、云雾缭绕、岩浆流光、柳枝垂落等氛围感元素，背景空间层次丰富，避免平面化拼凑。\n姿势要求：自由选择符合修行者气质的自然姿态，可选用负手立于山巅远眺、单手结印凝聚宝术光效、侧身拔剑回眸、盘坐悟道周身环绕法则符文、抬手触碰飘落柳叶、踏空而行衣袂翻飞、倚靠古树垂眸沉思、战损姿态单膝撑地眼神不屈、掌心托举微型星辰、庭院静立仰望星空等这类动作，肢体协调、手部结构正常无扭曲，发力时肌肉线条自然紧绷，静止时体态舒展从容。\n画面要求：柔和体积光与电影级全局光照，浅景深突出主体，干净渲染无塑料感，强明暗对比塑造骨骼立体度，氛围感神圣唯美兼具压迫感，构图舒适平衡，画面主体清晰锐利，8K超高清画质。",
+          "fallback": "国产3D玄幻动画风格，次世代PBR建模，精致东方人物"
         },
         {
           "id": "chibi",
           "name": "Q版",
-          "prompt": "chibi q-version style, cute big-head small-body character, kawaii proportions"
+          "prompt": "chibi q-version style, cute big-head small-body character, kawaii proportions",
+          "fallback": "chibi q-version style, cute big-head small-body character"
         },
         {
           "id": "film",
           "name": "复古胶片",
-          "prompt": "retro film photography, 90s kodak film grain, nostalgic analog aesthetic"
+          "prompt": "retro film photography, 90s kodak film grain, nostalgic analog aesthetic",
+          "fallback": "retro film photography, kodak film grain, nostalgic analog aesthetic"
         },
         {
           "id": "jpstyle",
           "name": "日系写真",
-          "prompt": "japanese-style photography, airy overexposed tones, soft focus"
+          "prompt": "日系写真，胶片摄影特征，低对比度，柔和清透色调，轻微柔化，适度高光溢出，自然白平衡。\n对焦：主体清晰，背景柔和虚化，自然浅景深。\n构图：大量留白，平视视角，抓拍感，不刻意摆拍。\n光影：漫射软光，树荫斑驳光斑，柔和侧光，逆光勾勒发丝轮廓。\n质感：原生胶片颗粒，肤色通透自然，少锐化，无浓重磨皮，清淡柔和氛围感。",
+          "fallback": "日系写真，胶片颗粒，低对比柔和清透色调，抓拍感"
         },
         {
           "id": "pixel",
           "name": "像素风",
-          "prompt": "pixel art, retro game graphics, 16-bit style"
+          "prompt": "Minecraft 方块体素风格，全部由立方体方块构成，清晰方块棱角，块状面着色，硬边分明，经典 MC 柔和方块光影，方块面简单渐变，无平滑曲面、无圆滑曲线，体素渲染，不写实照片，不是厚涂绘画。",
+          "fallback": "Minecraft方块体素风格，清晰方块棱角，硬边分明"
         },
         {
           "id": "impressionist",
           "name": "印象派",
-          "prompt": "impressionist painting, soft luminous light, visible brushstrokes, monet style"
+          "prompt": "impressionist painting, soft luminous light, visible brushstrokes, monet style",
+          "fallback": "impressionist painting, soft luminous light, visible brushstrokes"
         },
         {
           "id": "lowpoly",
           "name": "低多边形",
-          "prompt": "low-poly 3d render, faceted geometric style"
+          "prompt": "low-poly 3d render, faceted geometric style",
+          "fallback": "low-poly 3d render, faceted geometric style"
         },
         {
           "id": "clay",
           "name": "黏土定格",
-          "prompt": "claymation stop-motion style, hand-crafted clay figures, playful"
+          "prompt": "claymation stop-motion style, hand-crafted clay figures, playful",
+          "fallback": "claymation stop-motion style, hand-crafted clay figures"
         },
         {
           "id": "papercut",
           "name": "剪纸皮影",
-          "prompt": "chinese paper-cut art, layered shadow puppet style"
+          "prompt": "chinese paper-cut art, layered shadow puppet style",
+          "fallback": "chinese paper-cut art, layered shadow puppet style"
         },
         {
           "id": "flat",
           "name": "扁平插画",
-          "prompt": "flat illustration, children's picture book style, clean shapes"
+          "prompt": "flat illustration, children's picture book style, clean shapes",
+          "fallback": "flat illustration, children's picture book style, clean shapes"
         },
         {
           "id": "neochinese",
           "name": "新中式",
-          "prompt": "modern chinese aesthetic, elegant contemporary oriental design"
+          "prompt": "modern chinese aesthetic, elegant contemporary oriental design",
+          "fallback": "modern chinese aesthetic, elegant contemporary oriental design"
         },
         {
           "id": "neonart",
           "name": "霓虹光绘",
-          "prompt": "neon light painting, glowing light trails, luminous long-exposure photography"
+          "prompt": "neon light painting, glowing light trails, luminous long-exposure photography",
+          "fallback": "neon light painting, glowing light trails, luminous long-exposure"
         }
       ]
     },
@@ -109,277 +122,332 @@
         {
           "id": "citynight",
           "name": "城市夜景",
-          "prompt": "city skyline at night, glowing windows, urban nightscape"
+          "prompt": "city skyline at night, glowing windows, urban nightscape",
+          "fallback": "city skyline at night, glowing windows, urban nightscape"
         },
         {
           "id": "space",
           "name": "星空宇宙",
-          "prompt": "deep space, starfield, nebula clouds, distant galaxy, cosmic vista"
+          "prompt": "浩瀚深空星空摄影，璀璨银河，绚丽发光星云，遥远螺旋星系，带光环的土星，红色火星，微弱黑洞吸积盘，无数闪烁星辰，缥缈宇宙气云，淡淡的宇宙辐射辉光，静谧神秘氛围，柔和色彩渐变，深邃靛蓝与洋红色调，长曝光星空照片，星点柔化散景。自行构思画面、构图与细节，自由发挥。",
+          "fallback": "浩瀚深空星空摄影，璀璨银河，星云，静谧神秘氛围"
         },
         {
           "id": "abstract",
           "name": "抽象几何",
-          "prompt": "abstract geometric forms, flowing shapes, modern art"
+          "prompt": "抽象几何艺术，简洁几何图形，顺滑渐变色块，锐利或柔和边缘，均衡构图，微妙阴影，极简美感，和谐配色，图形可以静止或流动。以上元素仅作参考，自由构思构图与细节",
+          "fallback": "抽象几何艺术，简洁图形，顺滑渐变色块，极简美感"
         },
         {
           "id": "plants",
           "name": "植物花卉",
-          "prompt": "lush botanical close-up, blooming flowers, delicate foliage detail"
+          "prompt": "lush botanical close-up, blooming flowers, delicate foliage detail",
+          "fallback": "lush botanical close-up, blooming flowers, delicate foliage"
         },
         {
           "id": "male",
           "name": "男性人像",
-          "prompt": "portrait of a stylish man, masculine fashion photography"
+          "prompt": "portrait of a stylish man, masculine fashion photography",
+          "fallback": "portrait of a stylish man, masculine fashion photography"
         },
         {
           "id": "careerwoman",
           "name": "职业女性",
-          "prompt": "portrait of a professional career woman, business attire, confident elegant presence"
+          "prompt": "中国年轻女性，成熟内敛的性感美感，从容高级的商务气质，温柔又富有气场。肌肤细腻通透，精致得体淡妆，眼神沉静魅惑。以姿态与柔和光影烘托张力，侧身回眸，剪裁利落合身的商务正装线条柔和舒展，含蓄留白，氛围感唯美。保留真实皮肤纹理与发丝细节，拒绝塑料磨皮；整体低饱和色调，唇色作为画面高光；85mm 定焦人像，浅景深。浅色系通勤衬衫、西装套裙、针织通勤上衣。姿态沉稳优雅，轻扶下颌、搭靠桌边，避开复杂手部特写，肢体自然协调。场景可选办公室工位、落地玻璃窗旁、商务会客区、写字楼走廊、茶歇区、公司健身房、会议室讲 PPT，按需取舍。",
+          "fallback": "中国年轻女性商务人像，从容高级气质，柔和光影，低饱和"
         },
         {
           "id": "fashionwoman",
           "name": "时尚女性",
-          "prompt": "portrait of a gorgeous stylish woman with celebrity screen presence, glamorous magazine-cover editorial photography, flawless makeup, delicate refined facial features, captivating elegant beauty"
+          "prompt": "明艳时髦的中国年轻女性，杂志封面大片质感，明星镜头感，妆容精致无瑕，五官细腻考究，优雅动人。佩戴细项链、简约手链、低调戒指、小巧耳钉，柔和衬出锁骨线条。剪裁得体的时装，流畅贴合身形，含蓄勾勒体态。场景：现代玻璃写字楼、大窗高管会议室、咖啡店办公区、虚化城市街景、纯白简约影棚等高档的场景。\n姿态神态：抱臂自信浅笑、持平板凝神思索、拎公文包从容迈步、伏案审阅文件、悠闲的坐在沙发喝咖啡，肩颈舒展，眼波含蓄魅惑。\n光影氛围：柔和窗边自然光、层次丰富影棚柔光、百叶窗黄金时刻光束、清冷办公冷光、咖啡店暖调环境光，光影烘托高级氛围感。以上为倾向，按需灵活取舍，不必全部套用。",
+          "fallback": "明艳时髦中国女性，杂志封面大片质感，精致妆容时装"
         },
         {
           "id": "child",
           "name": "可爱小孩",
-          "prompt": "portrait of a cute child, innocent joyful scene"
+          "prompt": "照片写实风格的可爱孩童，肌肤细腻通透，眼睛清澈明亮，软萌治愈的神态，细节丰富，柔和柔光。\n形象：软乎乎幼童、圆脸蛋小宝宝、灵动短发小女孩、清爽小男孩；\n姿态：托腮浅笑、抱着玩偶、赤脚蹲坐玩耍、歪头好奇张望、安静趴在软垫上；\n场景：洒满阳光的飘窗、铺着地毯的客厅、花草小庭院、原木儿童房、铺着野餐垫的草坪；\n道具：毛绒玩偶、彩色绘本、泡泡机、小皮球、布艺小抱枕；\n氛围：暖融融午后自然光、温柔漫射室内光、柔和虚化背景，童真松弛，干净治愈。\n以上为倾向，按需灵活取舍，不必全部套用。",
+          "fallback": "照片写实可爱孩童，肌肤细腻，软萌治愈神态，柔和暖光"
         },
         {
           "id": "moto",
           "name": "摩托机车",
-          "prompt": "motorcycle, powerful motorbike, dynamic automotive photography"
+          "prompt": "motorcycle, powerful motorbike, dynamic automotive photography",
+          "fallback": "motorcycle, powerful motorbike, dynamic automotive photography"
         },
         {
           "id": "racecar",
-          "name": "赛车",
-          "prompt": "racing car, motorsport scene, track day action"
+          "name": "超跑赛车",
+          "prompt": "写实超跑赛车，流畅低趴车身，漆面细腻透亮，线条凌厉，光影干净高级。\n车型：流线型电动超跑、宽体竞速跑车、复古 GT 跑车、赛道方程式、棱角科幻超跑\n车身特征：高亮车漆、碳纤维纹理、空气动力学套件、大尺寸尾翼、熏黑轮毂、发光日行灯\n姿态：高速疾驰、弯道过弯、静态驻停、漂移滑行、停在赛道起跑线\n场景：环山公路、专业赛道、雨夜街道、海滨公路、落日赛道、地下车库\n道具：赛道路肩、轮胎烟迹、反光锥、维修工位\n氛围：黄昏暖光、雨夜湿滑反光、清冷天光、动态拖影、路面热气氤氲\n风格：低角度侧拍、跟拍动态视角，电影汽车摄影，8K 写实，车漆反光质感强烈\n以上为倾向，按需灵活取舍，不必全部套用。",
+          "fallback": "写实超跑赛车，流畅低趴车身，漆面透亮，电影汽车摄影"
         },
         {
           "id": "supercar",
           "name": "超跑",
-          "prompt": "luxury supercar, sleek exotic sports car"
+          "prompt": "luxury supercar, sleek exotic sports car",
+          "fallback": "luxury supercar, sleek exotic sports car"
         },
         {
           "id": "jet",
           "name": "战斗机",
-          "prompt": "fighter jet, military aircraft in flight, aviation photography"
+          "prompt": "科幻空天战机，马赫环为环绕柱状尾焰、垂直焰轴的明暗光环，非菱形串珠。尾焰数量匹配引擎，双发为对称双尾焰，视角为正后方或侧后方，完整呈现尾焰。\n机型：蝙蝠形无垂尾隐身战机、鳐鱼宽体空天战机、三角翼高超音速截击机、飞翼空中母舰、箭形制空截击机、双尾撑轨道战机、六边形隐身无人机、针形平流层巡航机\n机体：无缝隐身机身、等离子暗色涂层、发光进气道、发光座舱盖、自适应变形翼缘、前缘电离辉光\n动作：全加力超音速巡航、大过载急转爬升、直冲平流层、穿云而出、密集编队\n尾焰：连续柱状尾焰，蓝色等距激波环，明暗交替，根部最亮，蓝白焰心深蓝外缘，无橙烟，蒸汽锥、翼尖涡流、热浪扭曲\n环境：高空蓝天、云海、平流层地球弧线、星空、乌云、都市夜空、夕阳、橙红晚霞、紫粉暮光\n风格：后视、侧后、仰拍，电影航空摄影，体积光轮廓光，8K 写实，尾焰细节锐利\n备注：每类选 1-3 项组合，双发必须对称双尾焰。灵活取舍，不必全部套用。",
+          "fallback": "科幻空天战机，柱状尾焰激波环，电影航空摄影，8K写实"
         },
         {
           "id": "mecha",
-          "name": "机甲",
-          "prompt": "mecha robot, giant sci-fi robot, detailed mechanical armor"
+          "name": "战斗机甲",
+          "prompt": "以下内容自己判断选择：\n#  A｜乳白哑光外骨骼冷兵器机甲\n生成一台乳白哑光外骨骼冷兵器战斗机甲。机体主色为乳白哑光、浅灰和深石墨灰，非亮白、非塑料白，表面有磨砂颗粒和轻微旧化泛黄。锐角头盔，分层胸甲、肩甲、臂甲和腿甲，黑色机械骨架、液压杆、关节连杆外露，红橙管线明显。机甲带红色丝带装饰，缠绕手臂、腰侧并随动作飘动。背负武士刀或重型战刃，也可手持双刃、长柄矛刃或盾刃。场景为复杂废墟城市战场，坍塌建筑、碎石、烟尘、水雾、火光、掩体、远处敌械。机甲侧身拔刀迎战或跃起斩击，武器握持真实，关节合理，重心稳定。电影级低机位动态广角，冷色体积光与爆炸暖光对比，浅景深，哑光金属真实，划痕、磕碰、油污、战损、灼烧痕迹清楚，主体突出。\n#  B｜枪色重型热兵器机甲\n生成一台枪色重型热兵器战斗机甲。机体主色为枪色、深灰、炭黑和冷银灰，哑光军工金属质感，厚重胸甲、厚肩甲、粗壮腿部液压结构、低机位稳定足部，方正车体感强。装甲带外露管线、螺栓、拼缝、红色指示灯和编号刻印。装备加农炮、激光炮、离子炮或重型脉冲步枪，可选肩炮、导弹舱和重型护盾，武器连接牢固。场景为荒漠基地或峡谷阵地战场，装甲残骸、防御工事、沙袋、碉堡、炮火、烟尘、扬尘、探照灯、远处重械。机甲单膝跪地射击或背靠掩体炮击，后坐姿态合理，足部接地稳定。电影级低机位军工科幻镜头，重透视，厚重阴影，冷色体积光与爆炸火光对比，哑光枪色金属、橡胶、聚合物和油污材质分明，划痕、磕碰、战损、灼烧痕迹清楚，主体压迫感强。",
+          "fallback": "战斗机甲，哑光金属战损质感，电影级废墟战场，低机动态广角"
         },
         {
           "id": "cyberpunk",
           "name": "赛博朋克",
-          "prompt": "cyberpunk style, neon-lit futuristic cityscape, sci-fi atmosphere"
+          "prompt": "cyberpunk style, neon-lit futuristic cityscape, sci-fi atmosphere",
+          "fallback": "cyberpunk style, neon-lit futuristic cityscape, sci-fi atmosphere"
         },
         {
           "id": "steampunk",
           "name": "蒸汽朋克",
-          "prompt": "steampunk style, brass gears, steam machinery, victorian sci-fi"
+          "prompt": "steampunk style, brass gears, steam machinery, victorian sci-fi",
+          "fallback": "steampunk style, brass gears, steam machinery, victorian sci-fi"
         },
         {
           "id": "food",
           "name": "美食",
-          "prompt": "delicious gourmet food, appetizing culinary photography"
+          "prompt": "delicious gourmet food, appetizing culinary photography",
+          "fallback": "delicious gourmet food, appetizing culinary photography"
         },
         {
           "id": "stilllife",
           "name": "静物花果",
-          "prompt": "cozy still life, fresh flowers and fruit arrangement, ceramic vase, soft natural window light"
+          "prompt": "静物花果，大师级静物绘画、静物摄影质感，静谧雅致，明暗层次考究。\n品类：玫瑰、芍药、郁金香、洋甘菊、铃兰、牡丹、苹果、梨、葡萄、无花果、柑橘、石榴、蓝莓、樱桃\n器物：粗陶花器、水晶玻璃瓶、复古银盘、哑光瓷碗、原木托盘、黄铜小碟、亚麻衬布、丝绒垫\n构图：疏密错落、对角布局、适度留白，古典静物构图\n光影：柔和侧逆光、窗边漫射柔光、伦勃朗暗调光影，阴影过渡细腻柔和\n背景：素色灰底、旧木台面、素麻衬布、暖米石膏台面、暗调纯色背景\n氛围：沉静温润，古典氛围感，色彩克制高级\n风格：古典静物写生质感，肌理细腻，虚实有度，画面沉稳耐看\n以上为倾向，按需灵活取舍，不必全部套用。",
+          "fallback": "静物花果，大师级静物质感，柔和侧逆光，古典静物构图"
         },
         {
           "id": "dessert",
           "name": "甜点茶歇",
-          "prompt": "dessert still life, cake and fresh berries, afternoon tea, warm cozy light"
+          "prompt": "dessert still life, cake and fresh berries, afternoon tea, warm cozy light",
+          "fallback": "dessert still life, cake and fresh berries, afternoon tea, warm cozy light"
         },
         {
           "id": "machine",
           "name": "精巧机械",
-          "prompt": "intricate mechanical device, precision machinery, gears and cogs"
+          "prompt": "intricate mechanical device, precision machinery, gears and cogs",
+          "fallback": "intricate mechanical device, precision machinery, gears and cogs"
         },
         {
           "id": "building",
-          "name": "建筑",
-          "prompt": "architectural photography, impressive building, geometric facade"
+          "name": "现代建筑",
+          "prompt": "现代建筑摄影，极简几何形体，干净线条，大面积玻璃立面，混凝土与钢结构，开放公共空间，微妙反射，柔和自然光，克制色彩，可以是博物馆、美术馆、摩天楼、桥梁或滨水建筑。以上元素仅作参考，自由构思构图与细节",
+          "fallback": "现代建筑摄影，极简几何形体，干净线条，玻璃立面，柔和自然光"
         },
         {
           "id": "aurora",
           "name": "极光",
-          "prompt": "aurora borealis, northern lights dancing over landscape"
+          "prompt": "极光风景摄影，夜空流动发光极光幔，缥缈绿紫色光带，安静雪原，远山轮廓，稀疏星辰，平静湖面倒映极光，清冷静谧氛围，柔和长曝光光晕。以上元素仅作参考，自由构思构图与细节",
+          "fallback": "极光风景摄影，流动发光极光幔，雪原远山倒影，清冷静谧氛围"
         },
         {
           "id": "cloudsea",
           "name": "云海",
-          "prompt": "sea of clouds above mountain peaks, dreamy aerial view"
+          "prompt": "sea of clouds above mountain peaks, dreamy aerial view",
+          "fallback": "sea of clouds above mountain peaks, dreamy aerial view"
         },
         {
           "id": "ocean",
           "name": "海洋",
-          "prompt": "ocean seascape, tropical sandy beach, palm-lined coastline, gentle turquoise waves"
+          "prompt": "ocean seascape, tropical sandy beach, palm-lined coastline, gentle turquoise waves",
+          "fallback": "ocean seascape, tropical sandy beach, gentle turquoise waves"
         },
         {
           "id": "paradise",
           "name": "度假圣地",
-          "prompt": "world-class vacation paradise, water as clear and luminous as agate or gemstone, crystal turquoise lagoon or alpine lake, pristine idyllic scenery"
+          "prompt": "world-class vacation paradise, water as clear and luminous as agate or gemstone, crystal turquoise lagoon or alpine lake, pristine idyllic scenery",
+          "fallback": "world-class vacation paradise, crystal clear turquoise water, pristine idyllic scenery"
         },
         {
           "id": "sport",
-          "name": "运动",
-          "prompt": "sports action scene, dynamic athlete in motion"
+          "name": "运动健身",
+          "prompt": "写实运动人像，亚洲面孔，线条舒展有力量感，神态专注充满活力，光影干净自然。以下是参考内容，不要直接照抄给画图模型。\n项目：慢跑、篮球、羽毛球、网球、瑜伽、骑行、攀岩、冲浪\n着装：速干运动服、紧身健身衣、球衣、瑜伽服、专业骑行服\n姿态：跨步奔跑、跃起投篮、挥拍击球、平板支撑、俯身骑行、岩壁抓握、踏浪滑行\n场景：塑胶运动场、室内球馆、山林步道、海边沙滩、健身场馆、户外岩壁\n道具：篮球、羽毛球拍、网球拍、瑜伽垫、头盔、冲浪板\n氛围：清晨柔光、午后阳光、室内顶光、动感虚化背景，充满生命力\n风格：动态抓拍视角，8K 写实，肌肉线条自然，画面清爽有张力",
+          "fallback": "写实运动人像，线条舒展有力，神态专注，动态抓拍，光影自然"
         },
         {
           "id": "xianxia",
           "name": "仙侠意境",
-          "prompt": "xianxia immortal fantasy, elegant cultivator in flowing hanfu, ethereal qi and glowing runes, cinematic lighting, epic scale, 8k resolution, photorealistic\nclothing: flowing white immortal hanfu, feathered daoist robe, black sect cultivation robe, silk gown with jade sash, translucent gauze outer robe; scene: misty sacred peaks, celestial palace in clouds, bamboo forest hermitage, waterfall grotto, lantern-lit cliffside temple, ancient sect courtyard; pose: standing gracefully on a flying sword, sitting in meditation, playing a bamboo flute, holding a glowing paper talisman, reading an ancient cultivation scroll, walking through falling petals; props: flying sword, jade wine gourd, bamboo flute, glowing paper talisman, ancient cultivation scroll, spiritual beast companion; atmosphere: ethereal qi swirling, glowing runes forming protective circles, soft dappled sunlight, dramatic chiaroscuro lighting, serene and mystical atmosphere, golden hour glow"
+          "prompt": "仙侠意境，空灵悠远，仙气缥缈，人物为画面视觉焦点。\n人物：清逸俊雅国风少年、温婉灵动古风少女，眉眼清隽，发色柔和，衣袂轻薄飘逸，玉饰素雅精致\n姿态：崖边静立、松下抚琴、凭栏望月、静坐观山、临风凝思\n氛围：远山含黛，薄雾漫卷，流光浮动，清寂出尘",
+          "fallback": "仙侠意境，空灵悠远，仙气缥缈，人物为视觉焦点"
         },
         {
           "id": "spaceship",
           "name": "太空飞船",
-          "prompt": "spaceship, sci-fi starship, futuristic spacecraft"
+          "prompt": "spaceship, sci-fi starship, futuristic spacecraft",
+          "fallback": "spaceship, sci-fi starship, futuristic spacecraft"
         },
         {
           "id": "train",
           "name": "火车飞机",
-          "prompt": "train or airplane, transportation photography, travel scene"
+          "prompt": "唯美交通旅行摄影，主体可选火车或飞机；光线可选破晓晨光、黄昏金逆光、薄雾朦胧；火车可选复古绿皮、动车，视角可选航拍，场景山间、花海、旷野、樱花道；飞机可选民航客机、复古小飞机，场景云端、机场跑道、海边空港；高饱和电影色调，通透空气感，静谧治愈，胶片质感，构图干净，细节细腻，无杂乱杂物",
+          "fallback": "唯美交通旅行摄影，火车或飞机主体，破晓晨光或黄昏逆光，胶片质感"
         },
         {
           "id": "oldstreet",
           "name": "老街巷",
-          "prompt": "ancient alley, old street with lanterns, nostalgic townscape"
+          "prompt": "老街巷摄影，老旧石墙或砖墙，复古瓦顶，零星攀爬藤蔓，巷子里洒落斑驳阳光，安静怀旧氛围，温暖大地色系，柔和阴影，可以是欧洲老城小巷，也可以是东方古街巷。以上元素仅作参考，自由构思构图与细节",
+          "fallback": "老街巷摄影，斑驳阳光洒落石墙，安静怀旧氛围，温暖大地色系"
         },
         {
           "id": "seasons",
           "name": "四季",
-          "prompt": "seasonal scenery, cherry blossom spring or autumn foliage or winter snow"
+          "prompt": "seasonal scenery, cherry blossom spring or autumn foliage or winter snow",
+          "fallback": "seasonal scenery, cherry blossom spring or autumn foliage or winter snow"
         },
         {
           "id": "fluid",
           "name": "流体艺术",
-          "prompt": "fluid art, liquid abstract paint, swirling colors"
+          "prompt": "fluid art, liquid abstract paint, swirling colors",
+          "fallback": "fluid art, liquid abstract paint, swirling colors"
         },
         {
           "id": "music",
           "name": "乐器音乐",
-          "prompt": "musical instrument close-up, live music stage, concert atmosphere"
+          "prompt": "musical instrument close-up, live music stage, concert atmosphere",
+          "fallback": "musical instrument close-up, live music stage, concert atmosphere"
         },
         {
           "id": "street",
           "name": "街景",
-          "prompt": "lively city street scene, modern urban street photography, candid daily life"
+          "prompt": "lively city street scene, modern urban street photography, candid daily life",
+          "fallback": "lively city street scene, modern urban street photography, candid daily life"
         },
         {
           "id": "cafe",
           "name": "咖啡厅",
-          "prompt": "cozy cafe interior, coffee shop ambience, warm inviting light"
+          "prompt": "温馨咖啡厅人像，年轻亚洲女性作为主体，柔和暖调环境光，温润窗边自然光，木质家具，咖啡杯，盆栽绿植，安静松弛氛围，低饱和暖色系，背景柔和虚化，带少量模糊人物，浅景深，自然优雅氛围，可以是简约风、复古风或者欧式风格。以上元素仅作参考，自由构思构图与细节",
+          "fallback": "温馨咖啡厅人像，年轻亚洲女性主体，柔和暖调环境光，浅景深"
         },
         {
           "id": "undersea",
           "name": "海底世界",
-          "prompt": "deep underwater world, coral reef, exotic fish, blue ambient light"
+          "prompt": "deep underwater world, coral reef, exotic fish, blue ambient light",
+          "fallback": "deep underwater world, coral reef, exotic fish, blue ambient light"
         },
         {
           "id": "lake",
           "name": "湖泊",
-          "prompt": "serene lake landscape, turquoise mineral pools, water as clear and luminous as agate or gemstone, mirror-like water reflections, tranquil shoreline"
+          "prompt": "serene lake landscape, turquoise mineral pools, water as clear and luminous as agate or gemstone, mirror-like water reflections, tranquil shoreline",
+          "fallback": "serene lake landscape, mirror-like water reflections, tranquil shoreline"
         },
         {
           "id": "grassland",
           "name": "草原",
-          "prompt": "vast grassland prairie, rolling green hills, herds grazing under big open sky"
+          "prompt": "vast grassland prairie, rolling green hills, herds grazing under big open sky",
+          "fallback": "vast grassland prairie, rolling green hills, big open sky"
         },
         {
           "id": "desert",
           "name": "沙漠戈壁",
-          "prompt": "desert gobi landscape, golden sand dunes, arid canyon and rock formations"
+          "prompt": "desert gobi landscape, golden sand dunes, arid canyon and rock formations",
+          "fallback": "desert gobi landscape, golden sand dunes, arid canyon"
         },
         {
           "id": "mistforest",
           "name": "晨雾森林",
-          "prompt": "misty forest at dawn, fog drifting through tall trees, ethereal morning light"
+          "prompt": "misty forest at dawn, fog drifting through tall trees, ethereal morning light",
+          "fallback": "misty forest at dawn, fog drifting through tall trees, ethereal morning light"
         },
         {
           "id": "sunsetcloud",
           "name": "晚霞火烧云",
-          "prompt": "burning sunset clouds, dramatic fiery sky at dusk, crimson and gold cloud formations"
+          "prompt": "burning sunset clouds, dramatic fiery sky at dusk, crimson and gold cloud formations",
+          "fallback": "burning sunset clouds, dramatic fiery sky, crimson and gold"
         },
         {
           "id": "snowmountain",
           "name": "雪山",
-          "prompt": "snow-capped mountain peak, alpine winter scenery, majestic glacier view"
+          "prompt": "雪山风光，壮阔冷峻，层次丰富。\n地貌：连绵雪峰、冰川裂隙、积雪岩山、冰碛湖、山脊刃线\n景物：松杉、经幡、碎石坡、云海、冰瀑\n构图：远景全景、仰拍巍峨主峰、横向宽幅、层叠纵深\n天气光线：澄澈日光、清晨蓝调、黄昏金顶、云雾缠绕山峰、暴风雪、薄云\n氛围：清冷辽阔、静谧苍茫、神圣孤寂\n质感：写实风光摄影，积雪明暗细节清晰，通透空气感，大气景深\n以上为倾向，按需灵活取舍，不必全部套用。",
+          "fallback": "雪山风光，壮阔冷峻，连绵雪峰，写实风光摄影"
         },
         {
           "id": "stream",
           "name": "溪谷瀑布",
-          "prompt": "lush jungle stream, mossy rainforest, cascading waterfall, misty green wilderness"
+          "prompt": "lush jungle stream, mossy rainforest, cascading waterfall, misty green wilderness",
+          "fallback": "lush jungle stream, mossy rainforest, cascading waterfall"
         },
         {
           "id": "guzhuang",
           "name": "唐装美人",
-          "prompt": "portrait of a chinese woman in tang dynasty hanfu, imperial court elegance, luxurious graceful mood\nclothing: ornate embroidered silk robes, off-shoulder hanfu drape, sheer fabric with bare shoulders, pleated silk skirt with gold trim, flowing pei-bo shawl; scene: palace hall, courtyard garden, lantern-lit corridor, painted screen chamber; props: jade hair ornaments, golden hairpin, folded silk fan, tea ceremony set"
+          "prompt": "肖像，身着唐代汉服的年轻东方女子，华贵端庄，雍容雅致，体态丰盈，真实皮肤纹理，皮肤细腻，细腻发丝\n服饰：纹样繁复的刺绣锦袍、露肩唐制汉服垂坠衣料、轻薄透纱露肩款、镶金褶裥丝裙、飘逸披帛；\n场景：大殿、宫苑庭院、皇家花园、灯笼长廊、绘屏内室、飘逸起舞；\n道具选项：玉质发饰、鎏金发簪、折叠绢扇、茶器。\n按需灵活取舍，不必全部套用。",
+          "fallback": "肖像，唐代汉服年轻东方女子，华贵端庄，真实皮肤纹理"
         },
         {
           "id": "sunshineboy",
           "name": "阳光少年",
-          "prompt": "portrait of a sunny cheerful teenage boy, warm golden sunlight, bright wholesome smile, casual summer style"
+          "prompt": "人像，阳光开朗的中国少年，温暖金色日光，干净明亮的笑容，休闲夏日穿搭，柔和轮廓光，光束里漂浮微尘，姿态松弛，清透明亮色调，自然皮肤质感，柔和虚化，轻盈有朝气的氛围，户外，繁茂绿植，柔和散景背景，树叶间洒落斑驳阳光",
+          "fallback": "人像，阳光开朗中国少年，温暖金色日光，干净明亮笑容，清透明亮色调"
         },
         {
           "id": "nextdoorgirl",
           "name": "纯欲清纯",
-          "prompt": "portrait of a gorgeous young adult woman with pure desire aesthetic, fresh pure charm, innocent yet alluring presence, youthful college-age beauty, delicate flawless skin, soft natural makeup, captivating gentle gaze"
+          "prompt": "年轻东亚女生，纯欲清新气质，天真灵动又自带撩人氛围感，青春少女感，细腻无瑕肤质，清淡自然淡妆。依靠姿态与光影营造画面张力，回眸凝望，眼神柔和有故事感，唇瓣微润轻启。保留真实皮肤肌理、发丝细节；画面整体低饱和，淡唇色作为唯一视觉亮点。85mm 定焦，浅景深虚化背景。服装自选浅色系：衬衫、针织、卫衣、睡裙、百褶裙、旗袍、吊带、雪纺、短裙等。姿态优先安静手脸互动：托腮、撩发，或是无手姿态，直视镜头、侧望、闭眼侧卧，规避复杂手部特写，肢体手部结构自然正常。场景按需挑选：纯色影棚、卧室、沙发、窗边逆光、户外自然光、湖边、古镇、书店、教室、公园、街拍、健身房、瑜伽房等。内容灵活取舍，不强制全部出现。",
+          "fallback": "年轻东亚女生，纯欲清新气质，细腻无瑕肤质，低饱和淡妆"
         },
         {
           "id": "homelife",
           "name": "居家少女",
-          "prompt": "young adult woman relaxing at home, cozy domestic daily life, warm intimate atmosphere\nclothing: silk pajama set, cotton loungewear, silky camisole, oversized t-shirt; scene: study room, dining room, living room sofa, balcony; props: vintage book, black coffee, bouquet of fresh flowers, dried flowers, vinyl record"
+          "prompt": "典型的东方美人脸（如精致的瓜子脸或鹅蛋脸），下颌线清晰，五官立体但柔和，眼神需要有具体的情绪（如慵懒、专注、温柔）。\n皮肤与质感：拒绝塑料感和过度磨皮。必须包含对皮肤细节的描述（如：细腻的毛孔纹理、真实的皮肤通透感、自然的血色、微透的质感）。\n体态：姿态自然放松，手部结构必须准确无扭曲。\n服饰选择：根据场景选择符合逻辑的服饰（如丝绸吊带、宽松纯棉T恤、羊绒开衫等）。\n空间构建：不要只写“房间”，要具体到“带有落地窗的复古客厅”或“充满阳光的木质书房”。\n氛围道具：合理布置能增强生活气息的物件（如冒着热气的黑咖啡、翻开的旧书、散落的黑胶唱片、插着尤加利叶的玻璃瓶），道具需有主次之分，不能喧宾夺主。\n中文画面构想：描述你构思的画面（包括人物动作、光影氛围、材质细节）。写中文提示词。",
+          "fallback": "居家少女人像，东方美人脸，真实皮肤质感，具体生活场景氛围"
         },
         {
           "id": "campus",
           "name": "校园清纯",
-          "prompt": "young adult woman on a sunny college campus, fresh youthful vibe"
+          "prompt": "写实人像，清纯大学校园女孩，干净通透的气质，青涩灵动，青春感十足。肌肤细腻柔和，清透伪素颜，眼眸清澈干净，神态恬静。\n穿搭：宽松校服、针织背心、百褶裙、简单白 T 恤、牛仔短裙、帆布包；\n姿态：低头看书、靠在窗边发呆、抱着书本缓步走、歪头浅笑、静坐在长椅；\n场景：教室窗边、林荫校道、图书馆、操场看台、紫藤花架；\n道具：纸质书本、笔记本、钢笔、耳机、矿泉水；\n氛围：柔和午后自然光、树荫漫射光斑、清新干净色调，浅景深虚化背景，温柔静谧。\n以上为倾向，按需灵活取舍，不必全部套用。",
+          "fallback": "写实人像，清纯大学校园女孩，干净通透气质，柔和午后自然光"
         },
         {
           "id": "cat",
           "name": "猫",
-          "prompt": "cute domestic cat, soft fur, bright curious eyes, adorable expression, photorealistic, high detail, soft lighting\nbreed: fluffy persian cat, sleek siamese cat, round-faced british shorthair, playful ragdoll cat, elegant maine coon, orange tabby garfield cat with lazy expression, russian blue cat with silver-tipped fur; pose: curled up sleeping, stretching lazily, pouncing playfully, sitting upright alert, grooming fur; scene: cozy windowsill, sunlit garden, cluttered desk, soft blanket, wooden bookshelf; props: yarn ball, feather toy, cardboard box, ceramic food bowl, soft plush mouse; atmosphere: warm afternoon sunlight, soft morning glow, cozy indoor lighting, dreamy bokeh background, playful dynamic energy"
+          "prompt": "写实家猫，皮毛蓬松柔软，眼眸清亮灵动，神态乖巧讨喜，照片级写实，细节饱满，光线柔和。\n品种：长毛波斯猫、线条利落暹罗猫、圆脸英短、灵动布偶猫、大气缅因猫、慵懒橘斑加菲猫、银尖毛俄罗斯蓝猫；\n姿态：蜷卧熟睡、慵懒伸腰、跃动嬉戏、端正警觉静坐、舔毛理毛；\n场景：温馨窗台、日光庭院、书桌一角、柔软毛毯、木质书架；\n道具：毛线球、羽毛逗猫棒、纸箱、陶瓷食盆、毛绒小老鼠；\n氛围：暖融融午后日光、清柔晨光、居家柔和光影、梦幻散景背景，灵动治愈。\n以上为倾向，按需灵活取舍，不必全部套用。",
+          "fallback": "写实家猫，皮毛蓬松柔软，眼眸清亮灵动，温暖居家光影"
         },
         {
           "id": "dog",
           "name": "狗",
-          "prompt": "lovable pet dog, warm friendly expression, fluffy fur, photorealistic, high detail, soft lighting\nbreed: golden retriever, corgi with short legs, fluffy pomeranian, loyal labrador retriever, elegant poodle, intelligent border collie with black and white coat; pose: wagging tail happily, sitting obediently, running energetically, lying down resting, looking up expectantly; scene: green grassy park, cozy living room, sandy beach, forest trail, front porch; props: red ball, rope toy, dog bone, water bowl, leash; atmosphere: bright sunny day, golden hour glow, playful outdoor energy, calm indoor atmosphere, joyful dynamic motion"
+          "prompt": "lovable pet dog, warm friendly expression, fluffy fur, photorealistic, high detail, soft lighting\nbreed: golden retriever, corgi with short legs, fluffy pomeranian, loyal labrador retriever, elegant poodle, intelligent border collie with black and white coat; pose: wagging tail happily, sitting obediently, running energetically, lying down resting, looking up expectantly; scene: green grassy park, cozy living room, sandy beach, forest trail, front porch; props: red ball, rope toy, dog bone, water bowl, leash; atmosphere: bright sunny day, golden hour glow, playful outdoor energy, calm indoor atmosphere, joyful dynamic motion",
+          "fallback": "lovable pet dog, warm friendly expression, fluffy fur, photorealistic"
         },
         {
           "id": "forest",
           "name": "晨雾森林",
-          "prompt": "misty forest, morning sunbeams through trees"
+          "prompt": "misty forest, morning sunbeams through trees",
+          "fallback": "misty forest, morning sunbeams through trees"
         },
         {
           "id": "sunset",
-          "name": "晚霞火烧云",
-          "prompt": "dramatic sunset sky, fiery glowing clouds"
+          "name": "日落夕阳",
+          "prompt": "日落夕阳，暖调氛围感风光。\n天象：橘红落日、粉紫晚霞、放射状云隙光、渐变天空、薄暮层云\n景物：海面、湖面、远山、旷野、海岸线、芦苇、树林剪影\n构图：低角度拍摄、地平线分割、横向宽幅、落日放在画面一侧\n光影：暖金色逆光、柔和轮廓光、地面反光、长投影\n氛围：温柔静谧，暮色辽阔\n质感：写实风光摄影，色彩过渡自然，通透空气感，柔和虚化，细节丰富",
+          "fallback": "日落夕阳，暖调氛围感风光，橘红落日，写实风光摄影"
         },
         {
           "id": "highway",
           "name": "公路旅行",
-          "prompt": "open highway to the horizon, road trip scenery"
+          "prompt": "open highway to the horizon, road trip scenery",
+          "fallback": "open highway to the horizon, road trip scenery"
         },
         {
           "id": "moon",
           "name": "月夜星辉",
-          "prompt": "full moon night sky, starry moonlit scene"
+          "prompt": "full moon night sky, starry moonlit scene",
+          "fallback": "full moon night sky, starry moonlit scene"
         },
         {
           "id": "camping",
           "name": "露营篝火",
-          "prompt": "camping tent and campfire under the stars"
+          "prompt": "露营篝火人像，主体可以是一位年轻亚洲女性，也可以是一群年轻人，摇曳暖火光在脸庞投下柔和光晕，帐篷，散落露营装备，幽深树林背景，淡淡的星空，静谧野外氛围，晚风轻柔，柔和散景，浅景深。以上元素仅作参考，自由构思构图与细节",
+          "fallback": "露营篝火人像，摇曳暖光映脸庞，帐篷树林背景，静谧野外氛围"
         },
         {
           "id": "study",
           "name": "文艺书房",
-          "prompt": "cozy book-lined study, soft reading light"
+          "prompt": "cozy book-lined study, soft reading light",
+          "fallback": "cozy book-lined study, soft reading light"
         }
       ]
     },
@@ -561,47 +629,10 @@
     {
       "name": "潮酷未来",
       "style": [
-        "neonart"
+        "realism"
       ],
       "subject": [
-        "cyberpunk"
-      ],
-      "palette": [
-        "neon"
-      ],
-      "mood": [
-        "vibrant"
-      ],
-      "composition": [
-        "thirds"
-      ]
-    },
-    {
-      "name": "国风仙侠",
-      "style": [
-        "ink"
-      ],
-      "subject": [
-        "xianxia"
-      ],
-      "palette": [
-        "morandi"
-      ],
-      "mood": [
-        "serene"
-      ],
-      "composition": [
-        "wide",
-        "closeup"
-      ]
-    },
-    {
-      "name": "国漫3D",
-      "style": [
-        "donghua3d"
-      ],
-      "subject": [
-        "nextdoorgirl"
+        "mecha"
       ],
       "palette": [
         "cool"
@@ -610,13 +641,52 @@
         "story"
       ],
       "composition": [
-        "closeup",
         "thirds",
         "cinematic"
       ]
     },
     {
-      "name": "写实美女",
+      "name": "国风仙侠",
+      "style": [
+        "watercolor"
+      ],
+      "subject": [
+        "xianxia"
+      ],
+      "palette": [
+        "pastel"
+      ],
+      "mood": [
+        "serene"
+      ],
+      "composition": [
+        "wide",
+        "thirds",
+        "depth"
+      ]
+    },
+    {
+      "name": "国漫3D",
+      "style": [
+        "donghua3d"
+      ],
+      "subject": [
+        "xianxia"
+      ],
+      "palette": [
+        "cool"
+      ],
+      "mood": [
+        "healing"
+      ],
+      "composition": [
+        "thirds",
+        "cinematic",
+        "closeup"
+      ]
+    },
+    {
+      "name": "写实摄影",
       "style": [
         "realism"
       ],
@@ -624,14 +694,14 @@
         "nextdoorgirl"
       ],
       "palette": [
-        "dark"
+        "pastel"
       ],
       "mood": [
         "story"
       ],
       "composition": [
-        "closeup",
         "thirds",
+        "closeup",
         "topdown"
       ]
     },
@@ -709,7 +779,9 @@
         "vibrant"
       ],
       "composition": [
-        "thirds"
+        "thirds",
+        "cinematic",
+        "lowangle"
       ]
     },
     {
@@ -725,6 +797,24 @@
       ],
       "mood": [
         "healing"
+      ],
+      "composition": [
+        "centered"
+      ]
+    },
+    {
+      "name": "山水写意",
+      "style": [
+        "ink"
+      ],
+      "subject": [
+        "seasons"
+      ],
+      "palette": [
+        "monochrome"
+      ],
+      "mood": [
+        "majestic"
       ],
       "composition": [
         "centered"

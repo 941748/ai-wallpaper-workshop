@@ -73,12 +73,15 @@ func main() {
 		adminToken:    env("AW_ADMIN_TOKEN", ""),
 		version:       serverVersion,
 		logf:          logf,
-		jobNotify:     make(chan struct{}, 1), // SSE 任务唤醒(容量1: 信号合并)
+		jobNotify:     newJobBroadcaster(), // SSE 任务门铃广播(每连接独立订阅, 多出图机各收各的)
 		genHour:       envInt("AW_QUOTA_GEN_HOUR", 10),
 		genDay:        envInt("AW_QUOTA_GEN_DAY", 40),
 		llmHour:       envInt("AW_QUOTA_LLM_HOUR", 10),
 		llmDay:        envInt("AW_QUOTA_LLM_DAY", 40),
 		androidGenDay: envInt("AW_QUOTA_ANDROID_DAY", 40),
+		agentSeen:     make(map[string]int64),
+		agentVer:      make(map[string]string),
+		agentPersisted: make(map[string]int64),
 	}
 	// 空闲主动预生成: 协调器空闲分支周期调用, 为活跃用户保持 ready 库存
 	q.idleHook = api.proactivePregen

@@ -8,6 +8,7 @@ package prompt
 
 import (
 	"math/rand"
+	"strings"
 	"time"
 
 	"wallpaper/internal/config"
@@ -339,28 +340,33 @@ func sampleDim(profile *config.Profile, d taxonomy.Dimension, rng *rand.Rand, ex
 	return pool[len(pool)-1].id
 }
 
-// assemble 按维度顺序拼装正向提示词(服务端 LLM 失败兜底用方向词全文;
-// 客户端缓存只有标签(Prompt 空)时回退用英文标签 ID 粗拼)。
+// assemble 回退提示词拼装(LLM 超时/失败时直接发给出图机; 负责人 2026-12-19 定稿):
+// 只取风格+题材两维, 用词条回退精简词 fallback(管理面板可编辑), 留空取方向词首行,
+// 拼质量后缀。不再拼 palette/mood/composition, 客户端也不再本地拼装(裸标签任务根除)。
 func assemble(values map[string]string, dict []taxonomy.Dimension) string {
-	s := ""
-	first := true
-	for _, d := range dict {
-		v := taxonomy.ValueOfIn(dict, d.ID, values[d.ID])
+	var parts []string
+	for _, dimID := range [...]string{taxonomy.DimStyle, taxonomy.DimSubject} {
+		v := taxonomy.ValueOfIn(dict, dimID, values[dimID])
 		if v == nil {
 			continue
 		}
-		if !first {
-			s += ", "
+		frag := strings.TrimSpace(v.Fallback)
+		if frag == "" {
+			if i := strings.IndexByte(v.Prompt, '\n'); i >= 0 {
+				frag = strings.TrimSpace(v.Prompt[:i])
+			} else {
+				frag = strings.TrimSpace(v.Prompt)
+			}
 		}
-		first = false
-		frag := v.Prompt
 		if frag == "" {
 			frag = v.ID
 		}
-		s += frag
+		parts = append(parts, frag)
 	}
-	s += ", " + taxonomy.QualitySuffix
-	return s
+	if len(parts) == 0 {
+		return taxonomy.QualitySuffix
+	}
+	return strings.Join(parts, ", ") + ", " + taxonomy.QualitySuffix
 }
 
 func comboKey(values map[string]string, dict []taxonomy.Dimension) string {

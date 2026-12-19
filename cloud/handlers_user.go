@@ -84,10 +84,8 @@ func (a *API) handleHealth(w http.ResponseWriter, r *http.Request) {
 		quotaOK = a.checkQuota(u, "gen") && a.checkQuota(u, "llm")
 	}
 	// 云渲染可用性 = 出图机代理在线(S3: 代理领任务渲染, 无代理即无法出图)。
-	renderOK := false
-	if ts := a.agentSeen.Load(); ts > 0 {
-		renderOK = time.Since(time.Unix(ts, 0)) < 10*time.Minute
-	}
+	// 多出图机: 任一台 10 分钟内有心跳即可出图。
+	renderOK := a.agentSeenAny(10 * time.Minute)
 	writeOK(w, map[string]any{"ok": true, "quota_ok": quotaOK, "render_ok": renderOK,
 		"server_version": a.version, "agent_version": a.agentVersion()})
 }

@@ -133,6 +133,38 @@ func TestComposeDislikedNotInNegative(t *testing.T) {
 	}
 }
 
+// TestAssembleFallbackTwoDims 回退提示词(负责人 2026-12-19 定稿): 只拼风格+题材两维,
+// 优先用回退精简词 fallback, 留空取方向词首行; palette/mood/composition 不进回退。
+func TestAssembleFallbackTwoDims(t *testing.T) {
+	dict := []taxonomy.Dimension{
+		{ID: taxonomy.DimStyle, NameCN: "风格", Values: []taxonomy.Value{
+			{ID: "realism", NameCN: "摄影写实", Prompt: "photorealistic, detailed shot", Fallback: "照片级真实感"},
+		}},
+		{ID: taxonomy.DimSubject, NameCN: "题材", Values: []taxonomy.Value{
+			{ID: "cat", NameCN: "猫", Prompt: "写实家猫，皮毛蓬松\n品种：波斯猫"},
+		}},
+		{ID: taxonomy.DimMood, NameCN: "情绪", Values: []taxonomy.Value{
+			{ID: "serene", NameCN: "宁静", Prompt: "serene mood prompt"},
+		}},
+	}
+	got := assemble(map[string]string{
+		taxonomy.DimStyle: "realism", taxonomy.DimSubject: "cat", taxonomy.DimMood: "serene",
+	}, dict)
+	want := "照片级真实感, 写实家猫，皮毛蓬松, " + taxonomy.QualitySuffix
+	if got != want {
+		t.Fatalf("回退拼装不符:\n got: %s\nwant: %s", got, want)
+	}
+	if strings.Contains(got, "serene") || strings.Contains(got, "品种") {
+		t.Fatalf("mood/素材段不应进回退: %s", got)
+	}
+	// 种子数据冒烟: 风格+题材精简词存在且拼装非空
+	sd := taxonomy.Seed()
+	seedOut := assemble(map[string]string{taxonomy.DimStyle: "realism", taxonomy.DimSubject: "nextdoorgirl"}, sd.Dict())
+	if !strings.Contains(seedOut, "照片级真实感") || !strings.Contains(seedOut, taxonomy.QualitySuffix) {
+		t.Fatalf("种子回退拼装异常: %s", seedOut)
+	}
+}
+
 // ---------- 自定义关键词 ----------
 
 func TestComposeCustomKeywords(t *testing.T) {
@@ -201,9 +233,14 @@ func TestComposePackCoherence(t *testing.T) {
 	}
 }
 
-// TestComposePackSecondaryLock 色调/情绪/构图: 手动喜欢 1 项 = 锁定覆盖包基线。
+// TestComposePackSecondaryLock 色调/情绪: 手动喜欢 1 项 = 锁定覆盖包基线;
+// 未锁定的风格/题材守包基线(包内容由管理面板动态维护, 断言从种子推导)。
 func TestComposePackSecondaryLock(t *testing.T) {
-	p := packProfile("国风仙侠") // 包基线: morandi/serene/wide,closeup
+	pack := packBySeedName("国风仙侠")
+	if pack == nil {
+		t.Fatal("种子缺 国风仙侠")
+	}
+	p := packProfile("国风仙侠")
 	p.Set(taxonomy.DimPalette, "warm", HighPref)
 	p.Set(taxonomy.DimMood, "vibrant", HighPref)
 	rng := rand.New(rand.NewSource(2))
@@ -215,23 +252,27 @@ func TestComposePackSecondaryLock(t *testing.T) {
 		if s.Combo[taxonomy.DimMood] != "vibrant" {
 			t.Fatalf("情绪应锁定为手动喜欢的 vibrant, got %s", s.Combo[taxonomy.DimMood])
 		}
-		// 未锁定的风格/题材仍守包基线(单值骨架)
-		assertIn(t, taxonomy.DimStyle, s.Combo[taxonomy.DimStyle], []string{"ink"}, "lock")
-		assertIn(t, taxonomy.DimSubject, s.Combo[taxonomy.DimSubject], []string{"xianxia"}, "lock")
+		assertIn(t, taxonomy.DimStyle, s.Combo[taxonomy.DimStyle], pack.Style, "lock")
+		assertIn(t, taxonomy.DimSubject, s.Combo[taxonomy.DimSubject], pack.Subject, "lock")
 	}
 }
 
 // TestComposePackManualStyleUnion 风格/题材: 手动喜欢并入包轮换池, 其余维不外溢。
+// 包基线从种子推导(包内容由管理面板动态维护)。
 func TestComposePackManualStyleUnion(t *testing.T) {
+	pack := packBySeedName("潮酷未来")
+	if pack == nil {
+		t.Fatal("种子缺 潮酷未来")
+	}
 	p := packProfile("潮酷未来")
 	p.Set(taxonomy.DimStyle, "ink", HighPref)
 	rng := rand.New(rand.NewSource(3))
 	seen := map[string]bool{}
 	for i := 0; i < 200; i++ {
 		s := Compose(p, rng, Options{Dict: seedDims, Packs: seedPacks})
-		assertIn(t, taxonomy.DimStyle, s.Combo[taxonomy.DimStyle], []string{"neonart", "ink"}, "union")
-		assertIn(t, taxonomy.DimSubject, s.Combo[taxonomy.DimSubject], []string{"cyberpunk"}, "union")
-		assertIn(t, taxonomy.DimPalette, s.Combo[taxonomy.DimPalette], []string{"neon"}, "union")
+		assertIn(t, taxonomy.DimStyle, s.Combo[taxonomy.DimStyle], append(append([]string{}, pack.Style...), "ink"), "union")
+		assertIn(t, taxonomy.DimSubject, s.Combo[taxonomy.DimSubject], pack.Subject, "union")
+		assertIn(t, taxonomy.DimPalette, s.Combo[taxonomy.DimPalette], pack.Palette, "union")
 		seen[s.Combo[taxonomy.DimStyle]] = true
 	}
 	if !seen["ink"] {

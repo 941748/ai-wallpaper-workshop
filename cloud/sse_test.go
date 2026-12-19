@@ -43,8 +43,11 @@ func TestAgentStreamPush(t *testing.T) {
 	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/event-stream") {
 		t.Fatalf("Content-Type 错: %q", ct)
 	}
-	// 鉴权即刷心跳
-	if a := ts.api.agentSeen.Load(); a == 0 {
+	// 鉴权即刷心跳(按 X-Agent-Id 分台; 无此头归 default)
+	ts.api.agentMu.Lock()
+	a := ts.api.agentSeen[agentIDOf(req)]
+	ts.api.agentMu.Unlock()
+	if a == 0 {
 		t.Fatal("连接建立应刷新 agentSeen")
 	}
 

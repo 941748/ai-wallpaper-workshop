@@ -8,7 +8,7 @@ func TestSeedSanity(t *testing.T) {
 	if len(seed.Dimensions) != 5 {
 		t.Fatalf("want 5 dimensions, got %d", len(seed.Dimensions))
 	}
-	if seed.SystemPrompt == "" || len(seed.Packs) != 9 {
+	if seed.SystemPrompt == "" || len(seed.Packs) < 1 {
 		t.Fatalf("seed incomplete: sys=%d packs=%d", len(seed.SystemPrompt), len(seed.Packs))
 	}
 	seen := map[string]bool{}
