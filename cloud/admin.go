@@ -267,10 +267,14 @@ select.pti,select{background:var(--bg);border:1px solid var(--line);color:var(--
 <span class="mut" style="font-size:12px" id="pkMsg"></span>
 </div>
 <div class="pkgrid" id="pkGrid"></div>
-<div class="row" style="justify-content:center;gap:10px;margin-top:14px">
+<div class="row" style="justify-content:center;gap:10px;margin-top:14px;flex-wrap:wrap">
+<button class="tbtn" id="pkFirst">首页</button>
 <button class="tbtn" id="pkPrev">上一页</button>
 <span class="mut" id="pkPage" style="align-self:center">–</span>
 <button class="tbtn" id="pkNext">下一页</button>
+<button class="tbtn" id="pkLast">尾页</button>
+<input id="pkJump" class="pti" type="number" min="1" style="width:78px" placeholder="页码">
+<button class="tbtn" id="pkGo">跳转</button>
 </div>
 <div class="pkbox" id="pkBox" hidden>
 <button class="pkx" id="pkClose" title="关闭(Esc)">&times;</button>
@@ -874,8 +878,19 @@ document.getElementById('pkBox').addEventListener('click', e => { if (e.target.i
 document.getElementById('pkL').onclick = () => pkShift(-1);
 document.getElementById('pkR').onclick = () => pkShift(1);
 document.getElementById('pkPick').onchange = e => { if (PKV.idx >= 0) pkToggle(PKV.idx, e.target.checked); };
+function pkPages(){ return Math.max(1, Math.ceil(PKV.total / PKV.size)); }
+function pkJump(){
+  let p = parseInt(document.getElementById('pkJump').value, 10);
+  if (isNaN(p)) return;
+  p = Math.min(Math.max(1, p), pkPages()); // clamp 到有效页
+  pkLoad(p);
+}
 document.getElementById('pkPrev').onclick = () => { if (PKV.page > 1) pkLoad(PKV.page - 1); };
 document.getElementById('pkNext').onclick = () => { if (PKV.page * PKV.size < PKV.total) pkLoad(PKV.page + 1); };
+document.getElementById('pkFirst').onclick = () => pkLoad(1);
+document.getElementById('pkLast').onclick = () => pkLoad(pkPages());
+document.getElementById('pkGo').onclick = pkJump;
+document.getElementById('pkJump').addEventListener('keydown', e => { if (e.key === 'Enter') pkJump(); });
 document.getElementById('pkSearch').onclick = () => pkLoad(1);
 document.getElementById('pkQ').addEventListener('keydown', e => { if (e.key === 'Enter') pkLoad(1); });
 document.getElementById('pkOnly').onchange = () => pkLoad(1);
