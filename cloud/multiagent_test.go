@@ -147,12 +147,12 @@ func TestMultiAgentHealthAndBoard(t *testing.T) {
 	ts := newTestServer(t, "", false)
 	t.Setenv("AW_AGENT_TOKEN", "tok-hb")
 
-	// 台1 上线
+	// 台1 上线 → 单台也显示机器名(2026-12-20: 任何时候都看到是哪台)
 	if code, _ := agentPostAs(t, ts, "pc-a", "/api/v1/agent/claim", map[string]any{"version": "1.2.0"}); code != 200 {
 		t.Fatalf("pc-a claim: %d", code)
 	}
-	if txt := ts.api.agentStatusText(); !strings.Contains(txt, "在线") || strings.Contains(txt, "pc-a") {
-		t.Fatalf("单台看板应保持原文案(在线不带机器名): %q", txt)
+	if txt := ts.api.agentStatusText(); !strings.Contains(txt, "pc-a") || !strings.Contains(txt, "在线") {
+		t.Fatalf("单台看板应显示机器名: %q", txt)
 	}
 	// 台2 上线 → 逐台列出
 	if code, _ := agentPostAs(t, ts, "pc-b", "/api/v1/agent/claim", map[string]any{"version": "1.2.0"}); code != 200 {

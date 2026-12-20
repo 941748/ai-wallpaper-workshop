@@ -2194,10 +2194,7 @@ func (a *API) agentStatusText() string {
 			return fmt.Sprintf("%s 离线·%d小时前", id, int(d.Hours()))
 		}
 	}
-	if len(ids) == 1 {
-		// 单台: 去掉机器名前缀, 兼容既有看板文案
-		return strings.TrimPrefix(line(ids[0], merge[ids[0]]), ids[0]+" ")
-	}
+	// 单台/多台一律显示机器名(负责人 2026-12-20: 任何时候都要看到是哪台在线/离线)
 	parts := make([]string, 0, len(ids))
 	for _, id := range ids {
 		parts = append(parts, line(id, merge[id]))
