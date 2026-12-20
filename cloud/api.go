@@ -103,12 +103,12 @@ func (a *API) agentVersion() string {
 	return strings.Join(uniq, ",")
 }
 
-// agentIDOf 请求头 X-Agent-Id(aw-agent 上报机器名); 空=旧版代理, 归一 default。
+// agentIDOf 请求头 X-Agent-Id(aw-agent 上报机器名); 缺失归一 unknown(出图机 v1.2.0+ 必带)。
 func agentIDOf(r *http.Request) string {
 	if id := strings.TrimSpace(r.Header.Get("X-Agent-Id")); id != "" {
 		return id
 	}
-	return "default"
+	return "unknown"
 }
 
 // touchAgentMem 刷新内存心跳(服务进程口径; 面板进程看板回读 DB)。

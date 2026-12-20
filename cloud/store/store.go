@@ -1157,7 +1157,7 @@ func m0010JobRender(db *sql.DB) error {
 // 可认领=queued 或过冷却的 failed(见 NextQueuedJob 窗口), 故更新守卫含 failed。
 func (s *Store) ClaimNextJob(agentID string) (*Job, error) {
 	if agentID == "" {
-		agentID = "default"
+		agentID = "unknown"
 	}
 	for i := 0; i < 3; i++ {
 		for _, idleOK := range []bool{false, true} {
@@ -1329,10 +1329,10 @@ func m015AgentState(db *sql.DB) error {
 }
 
 // TouchAgent 心跳落库(按 agent_id 多行 upsert; version 空=仅刷时间, 保留原版本号;
-// 空 agent_id 归一为 default, 兼容旧版代理未报机器名)。
+// 空 agent_id 归一为 unknown——出图机 v1.2.0+ 必报机器名, 空只可能是异常调用)。
 func (s *Store) TouchAgent(agentID string, lastSeen int64, version string) error {
 	if agentID == "" {
-		agentID = "default"
+		agentID = "unknown"
 	}
 	_, err := s.db.Exec(`INSERT INTO agent_state(agent_id, last_seen, version) VALUES(?, ?, ?)
 ON CONFLICT(agent_id) DO UPDATE SET last_seen=excluded.last_seen,
@@ -1390,8 +1390,9 @@ func (s *Store) SchedTick() (int64, bool) {
 	return t, err == nil
 }
 
-// m017AgentMulti 出图机多机心跳: agent_state 由单行(CHECK id=1)改按 agent_id 多行,
-// 旧单行心跳迁为 agent_id='default' 保留看板可见性(旧版代理未报机器名)。
+// m017AgentMulti 出图机多机心跳: agent_state 由单行(CHECK id=1)改按 agent_id 多行;
+// 旧单行心跳直接丢弃(2026-12-20 负责人拍板不兼容旧版出图机——现网出图机 v1.2.0+ 必报机器名,
+// 升级窗口内最多 60s 后新行即出现)。
 func m017AgentMulti(db *sql.DB) error {
 	var hasID int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('agent_state') WHERE name='agent_id'`).Scan(&hasID); err != nil {
@@ -1400,33 +1401,18 @@ func m017AgentMulti(db *sql.DB) error {
 	if hasID > 0 {
 		return nil // 已是多行结构(幂等重放)
 	}
-	var ts int64
-	var ver string
-	err := db.QueryRow(`SELECT last_seen, version FROM agent_state WHERE id=1`).Scan(&ts, &ver)
-	migrated := err == nil
-	if err != nil && err != sql.ErrNoRows {
-		return err
-	}
 	if _, err := db.Exec(`DROP TABLE agent_state`); err != nil {
 		return err
 	}
-	if _, err := db.Exec(`CREATE TABLE agent_state (
+	_, err := db.Exec(`CREATE TABLE agent_state (
   agent_id  TEXT PRIMARY KEY,
   last_seen INTEGER NOT NULL,
   version   TEXT NOT NULL DEFAULT ''
-)`); err != nil {
-		return err
-	}
-	if migrated {
-		if _, err := db.Exec(`INSERT OR IGNORE INTO agent_state(agent_id, last_seen, version) VALUES('default', ?, ?)`, ts, ver); err != nil {
-			return err
-		}
-	}
-	return nil
+)`)
+	return err
 }
 
-// m018JobAgent jobs 加认领者 agent_id: 渲染回报归属校验 + 卡死回收日志定位机器;
-// 空=旧任务或旧版代理所领(不参与校验)。
+// m018JobAgent jobs 加认领者 agent_id: 渲染回报归属校验 + 卡死回收日志定位机器。
 func m018JobAgent(db *sql.DB) error {
 	var n int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('jobs') WHERE name='agent_id'`).Scan(&n); err != nil {
