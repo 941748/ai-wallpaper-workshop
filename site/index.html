@@ -78,9 +78,10 @@ h1 em{font-style:normal;color:var(--red)}
 .mq:hover .mq-track{animation-play-state:paused}
 @keyframes mqL{from{transform:translate3d(0,0,0)}to{transform:translate3d(-50%,0,0)}}
 @keyframes mqR{from{transform:translate3d(-50%,0,0)}to{transform:translate3d(0,0,0)}}
-.gcard{flex:0 0 auto;width:330px;background:transparent;cursor:pointer;transition:transform .2s}
+.gcard{flex:0 0 auto;width:330px;background:transparent;overflow:hidden;transition:transform .2s}
 .gcard:hover{transform:translateY(-4px)}
-.gcard img{display:block;width:100%;aspect-ratio:3/2;object-fit:cover}
+.gcard img{display:block;width:100%;aspect-ratio:3/2;object-fit:cover;transition:transform .35s ease}
+.gcard:hover img{transform:scale(1.06)}
 .gcard figcaption{display:flex;justify-content:space-between;align-items:center;padding:7px 4px 2px;font-size:12px;letter-spacing:.5px}
 .gcard figcaption b{color:var(--red);font-weight:700}
 .wall-note{padding:14px 0 4px;font-size:13px;color:var(--mut);text-align:center}
@@ -171,11 +172,11 @@ footer a:hover{color:var(--red)}
   <div class="meta">Windows 10 / 11 · Android 8.0+ · 单文件免安装 · 开箱即用<span class="ver">Windows v1.2.18</span><span class="ver">Android v1.1.20</span></div>
 </div></header>
 
-<!-- 首屏滚动墙: 大神的审美最新推荐(点击进入栏目) -->
+<!-- 首屏滚动墙: 大神的审美最新推荐(只展示, 下载去下方栏目) -->
 <div class="wall" id="wall" hidden>
   <div class="mq"><div class="mq-track" id="mqA"></div></div>
   <div class="mq rev"><div class="mq-track" id="mqB"></div></div>
-  <p class="wall-note">以上均为 AI 现场生成 · 点击任意一张，前往「大神的审美」下载</p>
+  <p class="wall-note">以上均为 AI 现场生成 · 想要哪张，到下方「大神的审美」自取</p>
 </div>
 
 <section id="taste">
@@ -262,13 +263,15 @@ footer a:hover{color:var(--red)}
 (function(){
   function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
-  function cap(it){
-    return '<figcaption><span>' + it.w + ' × ' + it.h + '</span><b>下载 ↓</b></figcaption>';
+  function cap(it, withDl){
+    return '<figcaption><span>' + it.w + ' × ' + it.h + '</span>' + (withDl ? '<b>下载 ↓</b>' : '') + '</figcaption>';
   }
   function card(it, cls){
-    return '<figure class="' + cls + '" data-dl="' + esc(it.dl) + '">' +
+    // 仅栏目网格(plate)带下载; 滚动墙(gcard)只看不下载, 要下载去栏目自取
+    var dl = cls === 'plate' ? ' data-dl="' + esc(it.dl) + '"' : '';
+    return '<figure class="' + cls + '"' + dl + '>' +
       '<img src="' + esc(it.thumb) + '" alt="AI壁纸 ' + it.w + 'x' + it.h + '" loading="lazy" decoding="async">' +
-      cap(it) + '</figure>';
+      cap(it, cls === 'plate') + '</figure>';
   }
   // 下载: 整卡链接到官网 302 路由(不开新窗)
   document.addEventListener('click', function(e){
