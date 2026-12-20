@@ -185,6 +185,21 @@ func (s *Store) PickOnly(jobID string) (*PickRow, error) {
 	return p, err
 }
 
+// PickDLThrottled 同一 IP 在滑动 window 内已成功下载 ≥max 张推荐壁纸 → true(限流)。
+// 按 pick_dl 事件的 ip+时间窗计数(成功302才记事件, 被拦的第4次不产生计数, 窗口滚动自然恢复)。
+func (s *Store) PickDLThrottled(ip string, window time.Duration, max int) (bool, error) {
+	if ip == "" {
+		return false, nil // 取不到 IP 不限流(fail-open)
+	}
+	since := time.Now().Add(-window).Format(timeFmt)
+	var n int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM site_events
+WHERE kind='pick_dl' AND ip=? AND ts>=?`, ip, since).Scan(&n); err != nil {
+		return false, err
+	}
+	return n >= max, nil
+}
+
 // ListArchivePicked 面板大神审美页: 分页浏览全部归档, onlyPicked=仅已推荐,
 // q 按提示词模糊搜; 返回总条数供分页。
 func (s *Store) ListArchivePicked(page, size int, onlyPicked bool, q string) ([]PickRow, int, error) {

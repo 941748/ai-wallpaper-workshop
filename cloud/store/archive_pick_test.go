@@ -2,6 +2,7 @@ package store
 
 import (
 	"testing"
+	"time"
 )
 
 // TestArchivePicked m019 大神审美推荐: 勾选/取消、官网列表(推荐序)、仅推荐单查、面板分页筛选。
@@ -77,5 +78,48 @@ VALUES(?, 'u1', 'gen', ?, 1344, 768, 1, ?, 'style/realism', 'std', ?, '')`,
 	// 不存在的 id: Toggle 返回 false
 	if ok, _ := s.TogglePick("nope", true); ok {
 		t.Fatal("不存在的归档不应可勾选")
+	}
+}
+
+// TestPickDLThrottled 限流窗口: 窗口内满3张→true, 全是超窗旧事件→false, 空IP→false。
+func TestPickDLThrottled(t *testing.T) {
+	s, err := Open(t.TempDir() + "/r.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ins := func(ts, ip string) {
+		t.Helper()
+		if _, err := s.db.Exec(`INSERT INTO site_events(ts, kind, iph, ip) VALUES(?, 'pick_dl', 'h', ?)`, ts, ip); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now()
+	old := now.Add(-11 * time.Minute).Format(timeFmt)
+	fresh := now.Format(timeFmt)
+
+	// 超窗旧事件 3 条 → 不限流
+	for i := 0; i < 3; i++ {
+		ins(old, "9.9.9.9")
+	}
+	if ok, err := s.PickDLThrottled("9.9.9.9", 10*time.Minute, 3); err != nil || ok {
+		t.Fatalf("超窗旧事件不应限流: ok=%v err=%v", ok, err)
+	}
+	// 窗口内 2 条 → 不限流; 补第 3 条 → 限流
+	ins(fresh, "8.8.8.8")
+	ins(fresh, "8.8.8.8")
+	if ok, _ := s.PickDLThrottled("8.8.8.8", 10*time.Minute, 3); ok {
+		t.Fatal("2 条不应限流")
+	}
+	ins(fresh, "8.8.8.8")
+	if ok, err := s.PickDLThrottled("8.8.8.8", 10*time.Minute, 3); err != nil || !ok {
+		t.Fatalf("3 条应限流: ok=%v err=%v", ok, err)
+	}
+	// 其他 IP 不受影响; 空 IP fail-open
+	if ok, _ := s.PickDLThrottled("7.7.7.7", 10*time.Minute, 3); ok {
+		t.Fatal("其他 IP 不应被限")
+	}
+	if ok, _ := s.PickDLThrottled("", 10*time.Minute, 3); ok {
+		t.Fatal("空 IP 应放行")
 	}
 }

@@ -186,3 +186,47 @@ func TestAdminPicksAuthAndList(t *testing.T) {
 }
 
 func urlQuery(s string) string { return strings.ReplaceAll(s, " ", "%20") }
+
+// TestPickDLRateLimit 限流端到端: 同 IP 窗口内下满 3 张 → 第 4 次跳 /?dl_limit=1;
+// 其他 IP 不受牵连(按 X-Real-IP 分别计数)。
+func TestPickDLRateLimit(t *testing.T) {
+	ts := newTestServer(t, "", false)
+	setOSSEnv(t)
+	uid, _ := ts.register(t)
+	pickFixture(t, ts, uid, "rl-1", "限流测试图")
+	ts.api.adminToken = "adm-pk"
+	ts.do(t, "POST", "/api/v1/admin/picks/toggle?token=adm-pk", "",
+		map[string]any{"job_id": "rl-1", "on": true})
+
+	noRedir := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	get := func(ip string) (int, string) {
+		t.Helper()
+		req, _ := http.NewRequest("GET", ts.srv.URL+"/go/pick/rl-1", nil)
+		req.Header.Set("X-Real-IP", ip)
+		resp, err := noRedir.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode, resp.Header.Get("Location")
+	}
+	// IP A 连下 3 张: 均正常 302 OSS
+	for i := 0; i < 3; i++ {
+		code, loc := get("10.1.1.1")
+		if code != http.StatusFound || !strings.Contains(loc, "bkt.oss-cn-hangzhou") {
+			t.Fatalf("第%d次应正常下发: %d %s", i+1, code, loc)
+		}
+	}
+	// 第 4 次: 限流跳首页提示
+	code, loc := get("10.1.1.1")
+	if code != http.StatusFound || loc != "/?dl_limit=1" {
+		t.Fatalf("第4次应限流跳首页: %d %q", code, loc)
+	}
+	// 其他 IP 不受牵连
+	code, loc = get("10.2.2.2")
+	if code != http.StatusFound || !strings.Contains(loc, "bkt.oss-cn-hangzhou") {
+		t.Fatalf("其他IP应正常下发: %d %s", code, loc)
+	}
+}

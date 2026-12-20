@@ -145,6 +145,18 @@ footer .beian img{height:15px;width:auto;vertical-align:-3px}
 footer a:hover{color:var(--red)}
 .repos{display:flex;gap:16px}
 
+/* 下载限流提示模态(同IP 10分钟3张, 第4次跳回) */
+.dlm{position:fixed;inset:0;z-index:40;background:rgba(29,28,25,.5);display:flex;align-items:center;justify-content:center;padding:24px}
+.dlm[hidden]{display:none}
+.dlmBox{position:relative;background:var(--paper);border:2px solid var(--ink);max-width:520px;padding:44px 38px 38px;
+  box-shadow:0 30px 90px rgba(8,8,6,.4);animation:dlmIn .2s ease}
+@keyframes dlmIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.dlmBox h3{font-size:1.5rem;letter-spacing:2px;margin-bottom:12px}
+.dlmBox p{font-size:14.5px;color:var(--mut);line-height:1.9}
+.dlmBox .cta{margin-top:26px}
+.dlmX{position:absolute;top:10px;right:16px;font-size:26px;background:none;border:none;color:var(--mut);cursor:pointer}
+.dlmX:hover{color:var(--red)}
+
 @media (max-width:640px){
   section{padding:54px 0}
   .head{padding:44px 0 24px}
@@ -184,6 +196,20 @@ footer a:hover{color:var(--red)}
   <p class="wall-note">以上均为 AI 现场生成 · 想要哪张，到下方「大神的审美」自取</p>
 </div>
 <div class="wpop" id="wpop" aria-hidden="true"><img id="wpopImg" alt=""></div>
+
+<!-- 下载限流提示(?dl_limit=1 触发) -->
+<div class="dlm" id="dlm" hidden>
+  <div class="dlmBox" role="dialog" aria-modal="true" aria-labelledby="dlmT">
+    <button class="dlmX" id="dlmX" aria-label="关闭">&times;</button>
+    <div class="kicker">DOWNLOAD LIMIT</div>
+    <h3 class="serif" id="dlmT">壁纸下载有点频繁</h3>
+    <p>10 分钟内你已下载 3 张壁纸。想要无限量？下载 PC 版客户端——每天自动为你换新，越用越懂你，壁纸永远不重样。</p>
+    <div class="cta">
+      <a class="btn solid" href="/go/dl">下载 Windows 版（约 14 MB）</a>
+      <button class="btn ghost" id="dlmClose">先看看</button>
+    </div>
+  </div>
+</div>
 
 <section id="taste">
   <div class="sec-h">
@@ -317,6 +343,17 @@ footer a:hover{color:var(--red)}
     fill(document.getElementById('mqB'), b);
     document.getElementById('wall').hidden = false;
   }).catch(function(){ /* 离线/API 不可达: 保持占位 */ });
+
+  // 下载限流提示: ?dl_limit=1(服务端第4次拦截跳回) → 弹 PC 客户端下载模态
+  if (/[?&]dl_limit=1(&|$)/.test(location.search)) {
+    var dlm = document.getElementById('dlm');
+    var dlmHide = function(){ dlm.hidden = true; };
+    dlm.hidden = false;
+    document.getElementById('dlmX').onclick = dlmHide;
+    document.getElementById('dlmClose').onclick = dlmHide;
+    dlm.addEventListener('click', function(e){ if (e.target === dlm) dlmHide(); });
+    document.addEventListener('keydown', function(e){ if (e.key === 'Escape') dlmHide(); });
+  }
 })();
 </script>
 

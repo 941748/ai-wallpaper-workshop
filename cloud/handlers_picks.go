@@ -37,6 +37,13 @@ func (a *API) handlePicksList(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, map[string]any{"items": items})
 }
 
+// 限流(负责人 2026-12-20): 同一 IP 滑动 10 分钟内已下载 3 张 → 第 4 次不下发,
+// 跳首页弹 PC 客户端下载提示; 查询失败放行(fail-open 不挡正常用户)。
+const (
+	pickDLWindow = 10 * time.Minute
+	pickDLMax    = 3
+)
+
 // handleGoPick GET /go/pick/{id} 推荐壁纸下载: 仅限已推荐(picked=1)归档图,
 // 现签 OSS 原图 URL 302 直下(字节走 OSS, 服务器零带宽)。
 // 签名 10 分钟短时效防转发白嫖; 计数 site_event "pick_dl"(接入看板统计)。
@@ -49,6 +56,12 @@ func (a *API) handleGoPick(w http.ResponseWriter, r *http.Request) {
 	}
 	if row == nil || row.OssKey == "" {
 		http.NotFound(w, r)
+		return
+	}
+	if throttled, err := a.st.PickDLThrottled(siteVisitorIP(r), pickDLWindow, pickDLMax); err == nil && throttled {
+		a.logf("壁纸下载限流 ip=%s (10分钟内已满%d张)", siteVisitorIP(r), pickDLMax)
+		w.Header().Set("Cache-Control", "no-store")
+		http.Redirect(w, r, "/?dl_limit=1", http.StatusFound)
 		return
 	}
 	url, err := presignOSSGET(row.OssKey, 10*time.Minute)
