@@ -80,10 +80,17 @@ h1 em{font-style:normal;color:var(--red)}
 @keyframes mqR{from{transform:translate3d(-50%,0,0)}to{transform:translate3d(0,0,0)}}
 .gcard{flex:0 0 auto;width:330px;background:transparent;overflow:hidden;transition:transform .2s}
 .gcard:hover{transform:translateY(-4px)}
-.gcard img{display:block;width:100%;aspect-ratio:3/2;object-fit:cover;transition:transform .35s ease}
-.gcard:hover img{transform:scale(1.06)}
+.gcard img{display:block;width:100%;aspect-ratio:3/2;object-fit:cover}
 .gcard figcaption{display:flex;justify-content:space-between;align-items:center;padding:7px 4px 2px;font-size:12px;letter-spacing:.5px}
 .gcard figcaption b{color:var(--red);font-weight:700}
+/* 滚动墙悬停弹出大图预览(居中浮层, 无框投影) */
+.wpop{position:fixed;left:50%;top:44%;transform:translate(-50%,-50%) scale(.97);z-index:30;
+  opacity:0;pointer-events:none;transition:opacity .16s ease,transform .16s ease;text-align:center}
+.wpop.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+.wpop img{display:block;width:min(74vw,620px);aspect-ratio:3/2;object-fit:cover;
+  box-shadow:0 24px 70px rgba(10,10,8,.42);background:#fff}
+.wpop .wcap{margin-top:9px;font-size:12.5px;letter-spacing:2px;color:var(--ink);
+  background:var(--paper);display:inline-block;padding:3px 14px;border:1px solid var(--ink)}
 .wall-note{padding:14px 0 4px;font-size:13px;color:var(--mut);text-align:center}
 @media (max-width:640px){.gcard{width:252px}}
 @media (prefers-reduced-motion:reduce){.mq{overflow-x:auto}.mq-track{animation:none}}
@@ -172,12 +179,13 @@ footer a:hover{color:var(--red)}
   <div class="meta">Windows 10 / 11 · Android 8.0+ · 单文件免安装 · 开箱即用<span class="ver">Windows v1.2.18</span><span class="ver">Android v1.1.20</span></div>
 </div></header>
 
-<!-- 首屏滚动墙: 大神的审美最新推荐(只展示, 下载去下方栏目) -->
+<!-- 首屏滚动墙: 大神的审美最新推荐(悬停弹出大图, 下载去下方栏目) -->
 <div class="wall" id="wall" hidden>
   <div class="mq"><div class="mq-track" id="mqA"></div></div>
   <div class="mq rev"><div class="mq-track" id="mqB"></div></div>
   <p class="wall-note">以上均为 AI 现场生成 · 想要哪张，到下方「大神的审美」自取</p>
 </div>
+<div class="wpop" id="wpop" aria-hidden="true"><img id="wpopImg" alt=""><div class="wcap" id="wpopCap"></div></div>
 
 <section id="taste">
   <div class="sec-h">
@@ -273,10 +281,27 @@ footer a:hover{color:var(--red)}
       '<img src="' + esc(it.thumb) + '" alt="AI壁纸 ' + it.w + 'x' + it.h + '" loading="lazy" decoding="async">' +
       cap(it, cls === 'plate') + '</figure>';
   }
-  // 下载: 整卡链接到官网 302 路由(不开新窗)
+  // 下载: 仅栏目图卡链接到官网 302 路由(不开新窗)
   document.addEventListener('click', function(e){
     var c = e.target.closest ? e.target.closest('[data-dl]') : null;
     if (c) { location.href = c.getAttribute('data-dl'); }
+  });
+  // 滚动墙悬停弹出大图预览(移开即收; 卡内移动不闪)
+  var wpop = document.getElementById('wpop'), wpopImg = document.getElementById('wpopImg'),
+      wpopCap = document.getElementById('wpopCap'), popT = null;
+  function popHide(){ popT = setTimeout(function(){ wpop.classList.remove('on'); }, 90); }
+  document.addEventListener('mouseover', function(e){
+    var c = e.target.closest ? e.target.closest('.wall .gcard') : null;
+    if (!c) return;
+    clearTimeout(popT);
+    var img = c.querySelector('img');
+    if (img) { wpopImg.src = img.src; wpopImg.alt = img.alt || ''; }
+    wpopCap.textContent = (c.querySelector('figcaption span') || {}).textContent || '';
+    wpop.classList.add('on');
+  });
+  document.addEventListener('mouseout', function(e){
+    var c = e.target.closest ? e.target.closest('.wall .gcard') : null;
+    if (c) popHide();
   });
   fetch('/api/v1/picks').then(function(r){ return r.json(); }).then(function(j){
     var items = (j && j.success && j.data && j.data.items) || [];
