@@ -129,6 +129,10 @@ select.pti,select{background:var(--bg);border:1px solid var(--line);color:var(--
 .diff-new{background:#052e16;color:#86efac;padding:1px 6px;border-radius:4px;white-space:pre-wrap;font-family:Consolas,monospace;font-size:12px}
 .diff-ctx{color:var(--muted);font-family:Consolas,monospace;font-size:12px;white-space:pre-wrap}
 .sump{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:8px}
+/* 官网访问趋势粒度切换(日/周/月) */
+.stg{display:inline-flex;gap:6px;margin-left:10px;vertical-align:2px}
+.stg button{background:none;border:1px solid var(--line);color:var(--muted);font-size:12px;padding:1px 11px;cursor:pointer;border-radius:6px}
+.stg button.on{border-color:var(--acc);color:var(--acc);font-weight:700}
 /* 大神审美: 缩略图网格 + 灯箱看原图 */
 .pkgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}
 .pkcard{position:relative;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--card);cursor:pointer}
@@ -209,11 +213,11 @@ select.pti,select{background:var(--bg);border:1px solid var(--line);color:var(--
 <div class="kpi"><div class="l">官网 UV(累计)</div><div class="v">{{.KUV}}</div></div>
 <div class="kpi"><div class="l">客户端下载(累计)</div><div class="v">{{.KDL}}</div></div>
 <div class="kpi"><div class="l">APK 下载(累计)</div><div class="v">{{.KApkDL}}</div></div>
-<div class="kpi"><div class="l">图片下载(累计)</div><div class="v">{{.KImgDL}}</div></div>
+<div class="kpi"><div class="l">壁纸下载(累计)</div><div class="v">{{.KImgDL}}</div></div>
 </div>
 <div class="charts" style="margin-top:12px">
 <div class="chart"><h3>用户增长(累计)</h3><div class="box" id="cGrow"></div></div>
-<div class="chart"><h3>官网访问(近 30 天)</h3><div class="box" id="cSite"></div></div>
+<div class="chart"><h3>官网访问 <span id="stG" class="stg"><button class="on" data-g="day">日</button><button data-g="week">周</button><button data-g="month">月</button></span></h3><div class="box" id="cSite"></div></div>
 <div class="chart"><h3>客户端版本分布 · PC(按设备数)</h3><div class="box" id="cVerPC"></div></div>
 <div class="chart"><h3>客户端版本分布 · 安卓(按设备数)</h3><div class="box" id="cVerAndroid"></div></div>
 </div>
@@ -436,15 +440,31 @@ function drawOp() {
   let acc = 0;
   const cum = gr.map(r=>(acc += r[1]));
   lineChart('cGrow', gr.map(r=>r[0]), [{name:'累计用户', data:cum, area:true}]);
-  const st = D.site_daily || [];
-  lineChart('cSite', st.map(r=>r[0]), [
-    {name:'PV', data:st.map(r=>r[1])},
-    {name:'UV', data:st.map(r=>r[2]), area:true},
-    {name:'客户端下载', data:st.map(r=>r[3])}
-  ]);
+  drawSiteTrend(STG); // 官网访问: 日/周/月粒度(保留上次选择)
   hbar('cVerPC', D.verpc || [], ACC[4]);
   hbar('cVerAndroid', D.verandroid || [], ACC[4]);
 }
+
+// ---- 官网访问趋势: 日/周/月粒度切换(4线: PV/UV/壁纸下载/客户端下载) ----
+let STG = 'day';
+async function drawSiteTrend(g) {
+  STG = g;
+  document.querySelectorAll('#stG button').forEach(b => b.classList.toggle('on', b.dataset.g === g));
+  let items = null;
+  try {
+    const r = await fetch('/api/v1/admin/sitetrend' + location.search + '&g=' + g);
+    const j = await r.json();
+    if (j && j.success) items = j.data.items;
+  } catch (e) { return; }
+  if (!items) return;
+  lineChart('cSite', items.map(r=>r[0]), [
+    {name:'PV', data:items.map(r=>r[1])},
+    {name:'UV', data:items.map(r=>r[2]), area:true},
+    {name:'壁纸下载', data:items.map(r=>r[3])},
+    {name:'客户端下载', data:items.map(r=>r[4])}
+  ]);
+}
+document.querySelectorAll('#stG button').forEach(b => { b.onclick = () => drawSiteTrend(b.dataset.g); });
 
 // delUser 删除身份: 第一次确认 → 有数据时服务端回 need_force → 第二次强文案确认 → force 重发
 async function delUser(uid, el) {
@@ -457,7 +477,7 @@ async function delUser(uid, el) {
   if (r && r.ok) {
     if (el && el.closest) { const tr = el.closest('tr'); if (tr) tr.remove(); }
   } else {
-    alert('删除失败: ' + (r && r.message ? r.message : '网络错误'));
+    alert('删除失败: ' + (r && r.error ? r.error : '网络错误'));
   }
 }
 async function postDelUser(uid, force) {
@@ -466,7 +486,10 @@ async function postDelUser(uid, force) {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ user_id: uid, force: force }),
     });
-    return await resp.json();
+    const j = await resp.json();
+    // 信封 {success,data|error}: 成功回传 data(含 ok/need_force), 失败回传 error 文案
+    if (j && j.success) return j.data || {};
+    return { error: (j && j.error) || ('HTTP ' + resp.status) };
   } catch (e) { return null; }
 }
 
@@ -1895,6 +1918,25 @@ func (a *API) ossStatusText() (storageTxt, link string) {
 	return storageTxt, link
 }
 
+// handleAdminSiteTrend GET /api/v1/admin/sitetrend?g=day|week|month
+// 官网访问趋势按粒度切换: 返回升序 [label, pv, uv, 壁纸下载, 客户端下载] 序列。
+func (a *API) handleAdminSiteTrend(w http.ResponseWriter, r *http.Request) {
+	if a.adminToken == "" || r.URL.Query().Get("token") != a.adminToken {
+		http.NotFound(w, r)
+		return
+	}
+	rows, err := a.st.SiteTrend(r.URL.Query().Get("g"))
+	if err != nil {
+		writeFail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	items := make([][]any, 0, len(rows))
+	for _, t := range rows {
+		items = append(items, []any{t.Label, t.PV, t.UV, t.WallDL, t.ClientDL})
+	}
+	writeOK(w, map[string]any{"items": items})
+}
+
 // handleAdminStatus GET /api/v1/admin/status 轻量活状态(局部自动刷新: 前端 60s 轮询,
 // 只替换状态灯与外部资源卡的 DOM —— 不整页重载/不重画图表/不关详情抽屉)。
 // 含 4 状态灯 + 大模型/OSS 外呼实测 + 今日 KPI 环比; 图表与表格数据不在此端点。
@@ -2028,7 +2070,8 @@ func (a *API) handleAdmin(w http.ResponseWriter, r *http.Request) {
 	data["KTodayOKD"], data["KTodayOKCls"] = diffText(kTodayOK, kPrevOK)
 
 	pv, uv, dl, imgDL, siteDaily, _ := a.st.SiteStats(30)
-	data["KPV"], data["KUV"], data["KDL"], data["KImgDL"] = pv, uv, dl, imgDL
+	pickDL, _ := a.st.SiteEventCount("pick_dl") // 官网大神审美下载(与 img_dl 合并=壁纸下载口径)
+	data["KPV"], data["KUV"], data["KDL"], data["KImgDL"] = pv, uv, dl, imgDL+pickDL
 	apkDL, _ := a.st.SiteEventCount("apk_dl")
 	data["KApkDL"] = apkDL
 	stRows := make([][]any, 0, len(siteDaily))
@@ -2230,6 +2273,7 @@ func (a *API) registerAdmin(mux *http.ServeMux, wrap func(http.HandlerFunc) http
 	mux.Handle("POST /api/v1/admin/prompts/rollback", wrap(a.handleAdminPromptsRollback))
 	mux.Handle("GET /api/v1/admin/picks", wrap(a.handleAdminPicksList))
 	mux.Handle("POST /api/v1/admin/picks/toggle", wrap(a.handleAdminPickToggle))
+	mux.Handle("GET /api/v1/admin/sitetrend", wrap(a.handleAdminSiteTrend))
 	mux.Handle("GET /admin/migrate-oss", wrap(a.handleMigrateOSS))
 	mux.Handle("GET /admin/echarts.min.js", wrap(a.handleEcharts))
 }

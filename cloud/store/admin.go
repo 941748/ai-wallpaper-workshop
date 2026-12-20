@@ -147,6 +147,53 @@ FROM site_events WHERE ts >= ? GROUP BY d ORDER BY d DESC`, since)
 	return
 }
 
+// SiteTrendRow 官网趋势聚合行(标签升序)。
+type SiteTrendRow struct {
+	Label    string // day=YYYY-MM-DD / week=该周周一 / month=YYYY-MM
+	PV       int64
+	UV       int64
+	WallDL   int64 // 壁纸下载 = img_dl(客户端取图) + pick_dl(官网优选下载)
+	ClientDL int64 // 客户端安装包下载(dl)
+}
+
+// SiteTrend 官网浏览量/下载量按粒度聚合: day=近30天 / week=近13周(周一对齐) / month=近12月。
+// UV 为窗口内去重访客; 未知粒度回退 day。
+func (s *Store) SiteTrend(g string) ([]SiteTrendRow, error) {
+	var since, labelExpr string
+	switch g {
+	case "week":
+		since = time.Now().AddDate(0, 0, -91).Format(timeFmt)
+		// 所属自然周的周一: 退 (weekday+6)%7 天(周一退0/周日退6), 精确归本周一
+		labelExpr = `substr(date(ts,'-' || ((strftime('%w', ts) + 6) % 7) || ' days'),1,10)`
+	case "month":
+		since = time.Now().AddDate(0, 0, -365).Format(timeFmt)
+		labelExpr = `substr(ts,1,7)`
+	default:
+		since = time.Now().AddDate(0, 0, -30).Format(timeFmt)
+		labelExpr = `substr(ts,1,10)`
+	}
+	rows, err := s.db.Query(`SELECT `+labelExpr+` AS label,
+  COUNT(CASE WHEN kind='pv' THEN 1 END),
+  COUNT(DISTINCT CASE WHEN kind='pv' AND iph<>'' THEN iph END),
+  COUNT(CASE WHEN kind='img_dl' OR kind='pick_dl' THEN 1 END),
+  COUNT(CASE WHEN kind='dl' THEN 1 END)
+FROM site_events WHERE ts >= ? AND kind IN ('pv','img_dl','pick_dl','dl')
+GROUP BY label ORDER BY label`, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SiteTrendRow{}
+	for rows.Next() {
+		var r SiteTrendRow
+		if err := rows.Scan(&r.Label, &r.PV, &r.UV, &r.WallDL, &r.ClientDL); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 // SiteEventRow 看板用官网事件行。
 type SiteEventRow struct {
 	TS   string
