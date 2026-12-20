@@ -127,17 +127,17 @@ func TestAgentOwnership(t *testing.T) {
 		t.Fatalf("本机回报应落 done: %+v", j)
 	}
 
-	// 旧版代理(无 X-Agent-Id=default)回报旧任务(归属空) → 不校验, 兼容存量
+	// 无主任务(存量 agent_id='')由具名代理代报 → 409(严格归属: 谁领谁报, 无豁免)
 	if err := ts.st.CreateJob(store.Job{
 		JobID: "own2", UserID: uid, Kind: "gen", Priority: "normal", Positive: "p", Width: 100, Height: 100,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	code, raw = agentPostAs(t, ts, "default", "/api/v1/agent/rendered", map[string]any{
+	code, raw = agentPostAs(t, ts, "pc-a", "/api/v1/agent/rendered", map[string]any{
 		"job_id": "own2", "ok": true, "oss_key": "u/" + uid + "/100x100/own2.jpg",
 	})
-	if code != 200 {
-		t.Fatalf("default 回报无归属任务应200(兼容): %d %s", code, raw)
+	if code != http.StatusConflict {
+		t.Fatalf("无主任务代报应409(严格归属): %d %s", code, raw)
 	}
 }
 

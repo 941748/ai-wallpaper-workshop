@@ -198,7 +198,7 @@ VALUES('h1','u1','2026-01-01T00:00:00Z'),('h1','u1','2026-01-02T00:00:00Z'),('h2
 }
 
 // TestAgentState m017 心跳多行读写: 按 agent_id 分台互不覆盖、空版本保留原版本、
-// 空 id 归 default(面板看板 KPI 数据源)。
+// 空 id 归 unknown(面板看板 KPI 数据源)。
 func TestAgentState(t *testing.T) {
 	s, err := Open(t.TempDir() + "/a.db")
 	if err != nil {
@@ -238,19 +238,19 @@ func TestAgentState(t *testing.T) {
 			t.Fatalf("空版本应保留原版本: %+v", r)
 		}
 	}
-	// 空 agent_id 归一 default(旧版代理兼容)
+	// 空 agent_id 归一 unknown(异常调用防御)
 	if err := s.TouchAgent("", 300, ""); err != nil {
 		t.Fatal(err)
 	}
 	rows, _ = s.AgentStates()
 	found := false
 	for _, r := range rows {
-		if r.ID == "default" && r.LastSeen == 300 {
+		if r.ID == "unknown" && r.LastSeen == 300 {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatalf("空 id 应落 default 行: %v", rows)
+		t.Fatalf("空 id 应落 unknown 行: %v", rows)
 	}
 }
 

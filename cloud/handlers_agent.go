@@ -31,7 +31,7 @@ func (a *API) authAgent(w http.ResponseWriter, r *http.Request) bool {
 		writeFail(w, http.StatusUnauthorized, "unauthorized")
 		return false
 	}
-	id := agentIDOf(r) // X-Agent-Id=机器名; 旧版代理无此头归 default
+	id := agentIDOf(r) // X-Agent-Id=机器名; 缺失归 unknown(agent v1.2.0+ 必带)
 	now := time.Now().Unix()
 	a.agentMu.Lock()
 	a.agentSeen[id] = now
@@ -176,10 +176,9 @@ func (a *API) handleAgentRendered(w http.ResponseWriter, r *http.Request) {
 		writeOK(w, map[string]bool{"ok": true}) // 幂等: 重复回报直接成功
 		return
 	}
-	// 归属校验(多出图机): 记录了认领者且回报者是具名代理时必须一致;
-	// 空归属(旧任务)或 default(旧版代理)不校验, 兼容存量。
-	if job.AgentID != "" && id != "default" && id != job.AgentID {
-		a.logf("回报被拒(归属他机) job=%s by=%s owner=%s", job.JobID, id, job.AgentID)
+	// 归属校验(多出图机): 谁领谁报, 他机/无主代报一律拒(现网出图机 v1.2.0+ 必报机器名)。
+	if id != job.AgentID {
+		a.logf("回报被拒(归属不符) job=%s by=%s owner=%s", job.JobID, id, job.AgentID)
 		writeFail(w, http.StatusConflict, "任务归属其他出图机")
 		return
 	}
