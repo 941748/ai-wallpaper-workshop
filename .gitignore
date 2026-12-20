@@ -18,6 +18,7 @@ rsrc_windows_amd64.syso
 *.pfx
 secret*
 *.secrets
+jd_root.txt
 
 # 编辑器与系统文件
 .vscode/
