@@ -83,14 +83,12 @@ h1 em{font-style:normal;color:var(--red)}
 .gcard img{display:block;width:100%;aspect-ratio:3/2;object-fit:cover}
 .gcard figcaption{display:flex;justify-content:space-between;align-items:center;padding:7px 4px 2px;font-size:12px;letter-spacing:.5px}
 .gcard figcaption b{color:var(--red);font-weight:700}
-/* 滚动墙悬停弹出大图预览(居中浮层, 无框投影) */
-.wpop{position:fixed;left:50%;top:44%;transform:translate(-50%,-50%) scale(.97);z-index:30;
-  opacity:0;pointer-events:none;transition:opacity .16s ease,transform .16s ease;text-align:center}
+/* 滚动墙悬停弹出大图预览(居中浮层, 悬浮投影) */
+.wpop{position:fixed;left:50%;top:46%;transform:translate(-50%,-50%) scale(.96);z-index:30;
+  opacity:0;pointer-events:none;transition:opacity .18s ease,transform .18s ease}
 .wpop.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
-.wpop img{display:block;width:min(74vw,620px);aspect-ratio:3/2;object-fit:cover;
-  box-shadow:0 24px 70px rgba(10,10,8,.42);background:#fff}
-.wpop .wcap{margin-top:9px;font-size:12.5px;letter-spacing:2px;color:var(--ink);
-  background:var(--paper);display:inline-block;padding:3px 14px;border:1px solid var(--ink)}
+.wpop img{display:block;width:min(88vw,880px);aspect-ratio:3/2;object-fit:cover;background:#fff;
+  box-shadow:0 40px 110px rgba(8,8,6,.55),0 12px 32px rgba(8,8,6,.32)}
 .wall-note{padding:14px 0 4px;font-size:13px;color:var(--mut);text-align:center}
 @media (max-width:640px){.gcard{width:252px}}
 @media (prefers-reduced-motion:reduce){.mq{overflow-x:auto}.mq-track{animation:none}}
@@ -185,7 +183,7 @@ footer a:hover{color:var(--red)}
   <div class="mq rev"><div class="mq-track" id="mqB"></div></div>
   <p class="wall-note">以上均为 AI 现场生成 · 想要哪张，到下方「大神的审美」自取</p>
 </div>
-<div class="wpop" id="wpop" aria-hidden="true"><img id="wpopImg" alt=""><div class="wcap" id="wpopCap"></div></div>
+<div class="wpop" id="wpop" aria-hidden="true"><img id="wpopImg" alt=""></div>
 
 <section id="taste">
   <div class="sec-h">
@@ -287,8 +285,7 @@ footer a:hover{color:var(--red)}
     if (c) { location.href = c.getAttribute('data-dl'); }
   });
   // 滚动墙悬停弹出大图预览(移开即收; 卡内移动不闪)
-  var wpop = document.getElementById('wpop'), wpopImg = document.getElementById('wpopImg'),
-      wpopCap = document.getElementById('wpopCap'), popT = null;
+  var wpop = document.getElementById('wpop'), wpopImg = document.getElementById('wpopImg'), popT = null;
   function popHide(){ popT = setTimeout(function(){ wpop.classList.remove('on'); }, 90); }
   document.addEventListener('mouseover', function(e){
     var c = e.target.closest ? e.target.closest('.wall .gcard') : null;
@@ -296,7 +293,6 @@ footer a:hover{color:var(--red)}
     clearTimeout(popT);
     var img = c.querySelector('img');
     if (img) { wpopImg.src = img.src; wpopImg.alt = img.alt || ''; }
-    wpopCap.textContent = (c.querySelector('figcaption span') || {}).textContent || '';
     wpop.classList.add('on');
   });
   document.addEventListener('mouseout', function(e){
