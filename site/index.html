@@ -49,8 +49,8 @@ img{max-width:100%}
 /* 顶栏: 细线, 无毛玻璃 */
 .nav{position:sticky;top:0;z-index:10;background:var(--paper);border-bottom:1px solid var(--ink)}
 .nav .wrap{display:flex;align-items:center;justify-content:space-between;height:56px}
-.brand{font-weight:700;letter-spacing:2px;font-size:15px}
-.brand i{font-style:normal;color:var(--red);margin-right:8px}
+.brand{display:flex;align-items:center;gap:9px;font-weight:700;letter-spacing:2px;font-size:15px}
+.brand img{width:24px;height:24px;display:block}
 .nav nav{display:flex;gap:26px;align-items:center;font-size:14px}
 .nav nav a{border-bottom:1.5px solid transparent;padding-bottom:2px}
 .nav nav a:hover{border-color:var(--red);color:var(--red)}
@@ -150,7 +150,7 @@ footer a:hover{color:var(--red)}
 <body>
 
 <nav class="nav"><div class="wrap">
-  <a class="brand" href="/"><i>壁</i>AI 壁纸工坊</a>
+  <a class="brand" href="/"><img src="/assets/logo.png" alt="AI 壁纸工坊">AI 壁纸工坊</a>
   <nav>
     <a href="#taste">大神的审美</a>
     <a href="#faq">常见问题</a>
