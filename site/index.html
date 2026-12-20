@@ -125,6 +125,17 @@ section{padding:74px 0}
 
 /* FAQ */
 .faq{border-top:1px solid var(--line)}
+/* 上手指南(三阶段) */
+.howstep{border-top:1px solid var(--line);padding:30px 0 6px}
+.howstep:first-of-type{border-top:none;padding-top:0}
+.howtag{font-size:13px;font-weight:700;letter-spacing:3px;color:var(--red);margin-bottom:14px}
+.howlist{list-style:none;display:flex;flex-wrap:wrap;gap:10px 30px;margin-bottom:22px}
+.howlist li{font-size:14.5px;color:var(--mut)}
+.howlist li b{color:var(--ink);margin-right:5px}
+.howtext{font-size:14.5px;color:var(--mut);max-width:780px;margin-bottom:22px;line-height:1.95}
+.howtext b{color:var(--ink)}
+.howfig{margin:0 0 24px;max-width:940px}
+.howfig img{display:block;width:100%;border:1px solid var(--line);box-shadow:0 12px 38px rgba(8,8,6,.16)}
 .faq details{border-bottom:1px solid var(--line);padding:18px 4px}
 .faq summary{cursor:pointer;font-weight:700;font-size:15.5px;letter-spacing:.5px;list-style:none;display:flex;justify-content:space-between;align-items:center}
 .faq summary::after{content:"+";color:var(--red);font-size:20px;font-weight:400}
@@ -245,6 +256,39 @@ footer a:hover{color:var(--red)}
     <div class="fitem"><span class="no">09</span><div><h3>极简极轻</h3><p>十几兆的单文件，下载即用；界面克制、功能克制，不堆选项不占地方。</p></div></div>
     <div class="fitem"><span class="no">10</span><div><h3>风格随心换</h3><p>今天想要水墨，明天想要写实——偏好里点一下风格包，下一张就是另一种心情。</p></div></div>
     <div class="fitem"><span class="no">11</span><div><h3>双平台覆盖</h3><p>Windows 与安卓双端覆盖：配对一次画像共享，电脑手机各自每天自动换，手机端桌面与锁屏一起设。</p></div></div>
+  </div>
+</section>
+
+<section id="howto">
+  <div class="sec-h">
+    <span class="no">HOWTO</span>
+    <h2 class="serif">三分钟，上手开画</h2>
+    <span class="aside">五步拿到第一张 · 进阶调教 · 扩展细选</span>
+  </div>
+
+  <div class="howstep">
+    <div class="howtag">第一阶段 · 五步，第一张壁纸到手</div>
+    <ol class="howlist">
+      <li><b>1.</b> 打开「偏好」</li>
+      <li><b>2.</b> 十个风格包随便选一个（比如写实摄影）</li>
+      <li><b>3.</b> 切到「当前壁纸」</li>
+      <li><b>4.</b> 点「立即换一张」</li>
+      <li><b>5.</b> 等 40~50 秒——收图！之后它就自动上班了</li>
+    </ol>
+    <figure class="howfig"><img src="/assets/how-packs.jpg" alt="偏好页选择风格包" loading="lazy" decoding="async"></figure>
+    <figure class="howfig"><img src="/assets/how-wall.jpg" alt="当前壁纸页点立即换一张" loading="lazy" decoding="async"></figure>
+  </div>
+
+  <div class="howstep">
+    <div class="howtag">第二阶段 · 进阶：调好偏好，然后躺平</div>
+    <p class="howtext">想让它更懂你：在「当前壁纸」点<b>喜欢 / 不喜欢</b>微调口味，再换一张验证——觉得不错就不用管了，以后它自动按这个偏好给你换。多设备用<b>配对码</b>同步同一份偏好，调教一次，处处生效。</p>
+    <figure class="howfig"><img src="/assets/how-pair.jpg" alt="设置页邀请加入配对码同步偏好" loading="lazy" decoding="async"></figure>
+  </div>
+
+  <div class="howstep">
+    <div class="howtag">第三阶段 · 扩展：五维细选</div>
+    <p class="howtext">风格包之外还想抠细点？风格 / 题材 / 色调 / 情绪 / 构图随你点——<b>别贪多，太杂容易混搭</b>，两三个维度就够香了。</p>
+    <figure class="howfig"><img src="/assets/how-dims.jpg" alt="偏好页五个维度细选标签" loading="lazy" decoding="async"></figure>
   </div>
 </section>
 
