@@ -398,11 +398,11 @@ const TT = {backgroundColor:'#0f172a',borderColor:'#334155',textStyle:{color:'#e
 const LG = {textStyle:{color:'#94a3b8',fontSize:11}};
 const CH = {};
 function draw(id, opt) {
-  if (CH[id]) return;
   const elm = document.getElementById(id);
   if (!elm) return;
-  CH[id] = echarts.init(elm);
-  CH[id].setOption(opt);
+  if (!CH[id]) CH[id] = echarts.init(elm);
+  // notMerge 整体替换: 粒度切换(日/周/月)等重画场景 series/x轴彻底换, 防合并残留旧曲线
+  CH[id].setOption(opt, {notMerge: true});
 }
 function lineChart(id, days, series) {
   draw(id, {
