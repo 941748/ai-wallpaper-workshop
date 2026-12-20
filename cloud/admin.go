@@ -129,6 +129,22 @@ select.pti,select{background:var(--bg);border:1px solid var(--line);color:var(--
 .diff-new{background:#052e16;color:#86efac;padding:1px 6px;border-radius:4px;white-space:pre-wrap;font-family:Consolas,monospace;font-size:12px}
 .diff-ctx{color:var(--muted);font-family:Consolas,monospace;font-size:12px;white-space:pre-wrap}
 .sump{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:8px}
+/* 大神审美: 缩略图网格 + 灯箱看原图 */
+.pkgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}
+.pkcard{position:relative;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--card);cursor:pointer}
+.pkcard img{display:block;width:100%;aspect-ratio:3/2;object-fit:cover;background:#0b0f1a}
+.pkcard .pkinfo{display:flex;justify-content:space-between;align-items:center;padding:6px 8px;font-size:11px;color:var(--muted)}
+.pkcard .pkinfo input{accent-color:var(--acc);width:15px;height:15px;cursor:pointer}
+.pkcard.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+.pkbox{position:fixed;inset:0;z-index:60;background:rgba(4,7,13,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:26px}
+.pkbox[hidden]{display:none}
+.pkbox img{max-width:min(92vw,1400px);max-height:78vh;object-fit:contain;border:1px solid var(--line);background:#000}
+.pkx{position:absolute;top:14px;right:20px;font-size:30px;background:none;border:none;color:#cfd8e6;cursor:pointer}
+.pkarr{position:absolute;top:50%;transform:translateY(-50%);font-size:44px;background:rgba(255,255,255,.06);border:1px solid var(--line);color:#e8edf6;width:52px;height:76px;cursor:pointer;border-radius:8px}
+.pkarr:hover{background:rgba(255,255,255,.14)}
+#pkL{left:18px}#pkR{right:18px}
+.pkmeta{margin-top:12px;display:flex;gap:22px;align-items:center;color:var(--muted);font-size:13px;max-width:92vw;flex-wrap:wrap;justify-content:center}
+.pkmeta label{cursor:pointer;color:var(--fg)}
 </style></head><body>
 <header>
 <h1>{{.App}} 云服务 · v{{.Version}} · 管理看板</h1>
@@ -137,6 +153,7 @@ select.pti,select{background:var(--bg);border:1px solid var(--line);color:var(--
 <button data-t="us">用户</button>
 <button data-t="op">运营</button>
 <button data-t="gn">内容</button>
+<button data-t="pk">大神审美</button>
 <button data-t="pr">提示词</button>
 <button data-t="sy">运维</button>
 </nav>
@@ -238,6 +255,29 @@ select.pti,select{background:var(--bg);border:1px solid var(--line);color:var(--
 <div class="chart"><h3>色调</h3><div class="box" id="cLkPal"></div></div>
 <div class="chart"><h3>情绪</h3><div class="box" id="cLkMood"></div></div>
 <div class="chart"><h3>构图</h3><div class="box" id="cLkComp"></div></div>
+</div>
+</section>
+
+<section id="pk">
+<h2>大神审美 <span class="mut" style="font-size:12px">浏览全部生成壁纸, 点缩略图看原图; 勾选=进官网「大神的审美」栏目(即时生效)</span></h2>
+<div class="row" style="margin:6px 0 14px;gap:8px;flex-wrap:wrap;align-items:center">
+<select id="pkOnly"><option value="0">全部壁纸</option><option value="1">仅已推荐</option></select>
+<input id="pkQ" class="pti" placeholder="搜索提示词 / 组合" style="width:220px">
+<button class="tbtn" id="pkSearch">搜索</button>
+<span class="mut" style="font-size:12px" id="pkMsg"></span>
+</div>
+<div class="pkgrid" id="pkGrid"></div>
+<div class="row" style="justify-content:center;gap:10px;margin-top:14px">
+<button class="tbtn" id="pkPrev">上一页</button>
+<span class="mut" id="pkPage" style="align-self:center">–</span>
+<button class="tbtn" id="pkNext">下一页</button>
+</div>
+<div class="pkbox" id="pkBox" hidden>
+<button class="pkx" id="pkClose" title="关闭(Esc)">&times;</button>
+<button class="pkarr" id="pkL" title="上一张(&#8249;)">&#8249;</button>
+<img id="pkImg" alt="原图预览">
+<button class="pkarr" id="pkR" title="下一张(&#8250;)">&#8250;</button>
+<div class="pkmeta"><span id="pkMeta"></span><label><input type="checkbox" id="pkPick">推荐到官网</label></div>
 </div>
 </section>
 
@@ -758,7 +798,93 @@ function prRender() {
   prRenderBackups();
 }
 
-const TABDRAW = {ov:drawOv, us:function(){}, op:drawOp, gn:drawGn, sy:drawSy, pr:function(){ if(!PRV) prLoad(); }};
+const TABDRAW = {ov:drawOv, us:function(){}, op:drawOp, gn:drawGn, sy:drawSy, pr:function(){ if(!PRV) prLoad(); },
+  pk:function(){ if(!PKV.loaded) pkLoad(1); }};
+
+// ---- 大神审美: 分页浏览全部生成壁纸 + 勾选推荐 + 灯箱看原图 ----
+let PKV = {items:[], page:1, size:48, total:0, idx:-1, loaded:false};
+
+async function pkLoad(page){
+  const only = document.getElementById('pkOnly').value;
+  const kw = document.getElementById('pkQ').value.trim();
+  document.getElementById('pkMsg').textContent = '加载中…';
+  let j;
+  try {
+    const r = await fetch('/api/v1/admin/picks' + location.search + '&page=' + page + '&size=' + PKV.size + '&only=' + only + '&q=' + encodeURIComponent(kw));
+    j = await r.json();
+  } catch (e) { document.getElementById('pkMsg').textContent = '加载失败'; return; }
+  if (!j.success) { document.getElementById('pkMsg').textContent = j.error || '加载失败'; return; }
+  PKV.items = j.data.items || [];
+  PKV.total = j.data.total || 0;
+  PKV.page = page; PKV.loaded = true;
+  document.getElementById('pkMsg').textContent = '';
+  pkRender();
+}
+
+function pkRender(){
+  const g = document.getElementById('pkGrid');
+  g.innerHTML = PKV.items.map(function(it, i){
+    return '<div class="pkcard' + (it.picked ? ' on' : '') + '" data-i="' + i + '">' +
+      '<img src="' + it.thumb + '" loading="lazy" alt="" onerror="this.style.opacity=.15">' +
+      '<div class="pkinfo"><span>' + it.w + '&times;' + it.h + ' · ' + (it.created || '').slice(5, 16) + '</span>' +
+      '<input type="checkbox" ' + (it.picked ? 'checked' : '') + ' data-pick="' + i + '" title="推荐到官网"></div></div>';
+  }).join('') || '<span class="mut">没有匹配的壁纸</span>';
+  const pages = Math.max(1, Math.ceil(PKV.total / PKV.size));
+  document.getElementById('pkPage').textContent = '第 ' + PKV.page + '/' + pages + ' 页 · 共 ' + PKV.total + ' 张';
+}
+
+async function pkToggle(i, on){
+  const it = PKV.items[i];
+  let j;
+  try {
+    const r = await fetch('/api/v1/admin/picks/toggle' + location.search, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({job_id: it.id, on: on})
+    });
+    j = await r.json();
+  } catch (e) { document.getElementById('pkMsg').textContent = '操作失败'; return; }
+  if (!j.success) { document.getElementById('pkMsg').textContent = j.error || '操作失败'; return; }
+  it.picked = on;
+  const card = document.querySelector('.pkcard[data-i="' + i + '"]');
+  if (card) { card.classList.toggle('on', on); const cb = card.querySelector('input[data-pick]'); if (cb) cb.checked = on; }
+  if (PKV.idx === i) document.getElementById('pkPick').checked = on;
+  document.getElementById('pkMsg').textContent = on ? '已推荐 ✓ 官网即时可见' : '已取消推荐';
+}
+
+function pkOpen(i){
+  const it = PKV.items[i];
+  if (!it) return;
+  PKV.idx = i;
+  document.getElementById('pkImg').src = it.orig || it.thumb; // 灯箱看原图(选图细看)
+  document.getElementById('pkMeta').textContent = it.w + '×' + it.h + ' · ' + it.created + ' · ' + (it.pos || '').slice(0, 160);
+  document.getElementById('pkPick').checked = !!it.picked;
+  document.getElementById('pkBox').hidden = false;
+}
+function pkShift(d){ if (PKV.idx >= 0) pkOpen(PKV.idx + d); }
+function pkClose(){ document.getElementById('pkBox').hidden = true; PKV.idx = -1; }
+
+document.getElementById('pkGrid').addEventListener('click', e => {
+  const cb = e.target.closest('input[data-pick]');
+  if (cb) { e.stopPropagation(); pkToggle(+cb.dataset.pick, cb.checked); return; }
+  const card = e.target.closest('.pkcard');
+  if (card) pkOpen(+card.dataset.i);
+});
+document.getElementById('pkClose').onclick = pkClose;
+document.getElementById('pkBox').addEventListener('click', e => { if (e.target.id === 'pkBox') pkClose(); });
+document.getElementById('pkL').onclick = () => pkShift(-1);
+document.getElementById('pkR').onclick = () => pkShift(1);
+document.getElementById('pkPick').onchange = e => { if (PKV.idx >= 0) pkToggle(PKV.idx, e.target.checked); };
+document.getElementById('pkPrev').onclick = () => { if (PKV.page > 1) pkLoad(PKV.page - 1); };
+document.getElementById('pkNext').onclick = () => { if (PKV.page * PKV.size < PKV.total) pkLoad(PKV.page + 1); };
+document.getElementById('pkSearch').onclick = () => pkLoad(1);
+document.getElementById('pkQ').addEventListener('keydown', e => { if (e.key === 'Enter') pkLoad(1); });
+document.getElementById('pkOnly').onchange = () => pkLoad(1);
+document.addEventListener('keydown', e => {
+  if (document.getElementById('pkBox').hidden) return;
+  if (e.key === 'Escape') pkClose();
+  else if (e.key === 'ArrowLeft') pkShift(-1);
+  else if (e.key === 'ArrowRight') pkShift(1);
+});
 
 // ---- 提示词编辑器: 列表渲染 ----
 function prBadge(st) {
@@ -2087,6 +2213,8 @@ func (a *API) registerAdmin(mux *http.ServeMux, wrap func(http.HandlerFunc) http
 	mux.Handle("GET /api/v1/admin/prompts", wrap(a.handleAdminPromptsGet))
 	mux.Handle("POST /api/v1/admin/prompts", wrap(a.handleAdminPromptsSave))
 	mux.Handle("POST /api/v1/admin/prompts/rollback", wrap(a.handleAdminPromptsRollback))
+	mux.Handle("GET /api/v1/admin/picks", wrap(a.handleAdminPicksList))
+	mux.Handle("POST /api/v1/admin/picks/toggle", wrap(a.handleAdminPickToggle))
 	mux.Handle("GET /admin/migrate-oss", wrap(a.handleMigrateOSS))
 	mux.Handle("GET /admin/echarts.min.js", wrap(a.handleEcharts))
 }

@@ -171,6 +171,8 @@ func (a *API) Routes() http.Handler {
 	mux.HandleFunc("GET /go/dl", a.handleGoDL)
 	mux.HandleFunc("GET /go/apk", a.handleGoAPK)
 	mux.HandleFunc("GET /go/agent", a.handleGoAgent)
+	mux.HandleFunc("GET /go/pick/{id}", a.handleGoPick)     // 大神审美: 302 现签下原图
+	mux.HandleFunc("GET /api/v1/picks", a.handlePicksList)  // 大神审美: 官网栏目公开列表
 	mux.HandleFunc("POST /api/v1/agent/claim", a.handleAgentClaim)
 	mux.HandleFunc("GET /api/v1/agent/stream", a.handleAgentStream)
 	mux.HandleFunc("GET /api/v1/agent/latest", a.handleAgentLatest)

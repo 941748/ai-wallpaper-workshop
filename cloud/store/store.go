@@ -122,6 +122,7 @@ var migrations = []migration{
 	{16, m016SchedState},
 	{17, m017AgentMulti},
 	{18, m018JobAgent},
+	{19, m019ArchivePicked},
 }
 
 // m001BaselineSchema 基线表结构(全部 IF NOT EXISTS, 对新库建表/对旧库无操作)。
@@ -1422,6 +1423,28 @@ func m018JobAgent(db *sql.DB) error {
 		return nil
 	}
 	_, err := db.Exec(`ALTER TABLE jobs ADD COLUMN agent_id TEXT NOT NULL DEFAULT ''`)
+	return err
+}
+
+// m019ArchivePicked 大神审美推荐标记(管理面板勾选 → 官网栏目展示):
+// archive 加 picked/picked_at, 推荐序按 picked_at 倒序。
+func m019ArchivePicked(db *sql.DB) error {
+	for _, c := range []struct{ name, ddl string }{
+		{"picked", `ALTER TABLE archive ADD COLUMN picked INTEGER NOT NULL DEFAULT 0`},
+		{"picked_at", `ALTER TABLE archive ADD COLUMN picked_at TEXT NOT NULL DEFAULT ''`},
+	} {
+		var n int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('archive') WHERE name=?`, c.name).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			continue
+		}
+		if _, err := db.Exec(c.ddl); err != nil {
+			return err
+		}
+	}
+	_, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_archive_picked ON archive(picked, picked_at)`)
 	return err
 }
 

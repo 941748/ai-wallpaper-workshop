@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"strconv"
 	"time"
 )
 
@@ -108,6 +109,121 @@ func (s *Store) SetArchiveFav(jobID string, fav bool) error {
 	}
 	_, err := s.db.Exec(`UPDATE archive SET fav=? WHERE job_id=?`, v, jobID)
 	return err
+}
+
+// ---------- 大神审美推荐(picked, m019) ----------
+
+// PickRow 推荐视角的归档行(官网栏目与面板浏览共用)。
+type PickRow struct {
+	JobID     string
+	Width     int
+	Height    int
+	Positive  string
+	Combo     string
+	CreatedAt string
+	OssKey    string
+	PickedAt  string
+	Picked    bool
+}
+
+const pickCols = `job_id, width, height, positive, combo, created_at, oss_key, picked_at, picked`
+
+func scanPick(rows interface{ Scan(...any) error }) (*PickRow, error) {
+	var p PickRow
+	var picked int
+	if err := rows.Scan(&p.JobID, &p.Width, &p.Height, &p.Positive, &p.Combo,
+		&p.CreatedAt, &p.OssKey, &p.PickedAt, &picked); err != nil {
+		return nil, err
+	}
+	p.Picked = picked == 1
+	return &p, nil
+}
+
+// TogglePick 勾选/取消推荐(面板大神审美页); 归档行不存在返回 false。
+// picked_at 存 Unix 毫秒字符串(13 位定长, 字典序=时间序)——秒级时间戳在同一秒内
+// 勾选多张时无法区分先后, 推荐序会乱。
+func (s *Store) TogglePick(jobID string, on bool) (bool, error) {
+	v, at := 0, ""
+	if on {
+		v = 1
+		at = strconv.FormatInt(time.Now().UnixMilli(), 10)
+	}
+	res, err := s.db.Exec(`UPDATE archive SET picked=?, picked_at=? WHERE job_id=?`, v, at, jobID)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n == 1, nil
+}
+
+// ListPicks 官网「大神的审美」栏目: 已推荐列表, 推荐时间倒序(最新勾选在前)。
+func (s *Store) ListPicks(limit int) ([]PickRow, error) {
+	rows, err := s.db.Query(`SELECT `+pickCols+` FROM archive WHERE picked=1
+AND COALESCE(oss_key,'')<>'' ORDER BY picked_at DESC, rowid DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []PickRow{}
+	for rows.Next() {
+		p, err := scanPick(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *p)
+	}
+	return out, rows.Err()
+}
+
+// PickOnly 仅已推荐的单行(官网下载路由校验: 只有推荐图可从 /go/pick 下)。
+func (s *Store) PickOnly(jobID string) (*PickRow, error) {
+	row := s.db.QueryRow(`SELECT `+pickCols+` FROM archive WHERE job_id=? AND picked=1`, jobID)
+	p, err := scanPick(row)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	return p, err
+}
+
+// ListArchivePicked 面板大神审美页: 分页浏览全部归档, onlyPicked=仅已推荐,
+// q 按提示词模糊搜; 返回总条数供分页。
+func (s *Store) ListArchivePicked(page, size int, onlyPicked bool, q string) ([]PickRow, int, error) {
+	if page < 1 {
+		page = 1
+	}
+	if size < 1 || size > 120 {
+		size = 48
+	}
+	where := ` WHERE COALESCE(oss_key,'')<>''`
+	args := []any{}
+	if onlyPicked {
+		where += ` AND picked=1`
+	}
+	if q != "" {
+		where += ` AND (positive LIKE ? OR combo LIKE ?)`
+		like := "%" + q + "%"
+		args = append(args, like, like)
+	}
+	var total int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM archive`+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	query := `SELECT ` + pickCols + ` FROM archive` + where +
+		` ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?`
+	rows, err := s.db.Query(query, append(args, size, (page-1)*size)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	out := []PickRow{}
+	for rows.Next() {
+		p, err := scanPick(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		out = append(out, *p)
+	}
+	return out, total, rows.Err()
 }
 
 // DeleteArchive 删除归档行(用户删除图片时联动)。
