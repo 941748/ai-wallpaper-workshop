@@ -48,7 +48,8 @@ import (
 // Version 当前代理版本(S3 版本管理: 发版时改这里, 与 Gitee tag agent-vX 对应)。
 // v1.1.0: P5——按物理尺寸自算渲染尺寸(max_side 限宽)并放大回物理再上传。
 // v1.2.0: 多出图机——所有请求上报 X-Agent-Id(机器名), 云端按台记心跳/任务归属。
-const Version = "1.2.0"
+// v1.2.1: 拉起外部命令隐藏窗口(修 bat 内 ping/find/powershell 弹黑窗)。
+const Version = "1.2.1"
 
 type ossConf struct {
 	AkID     string `json:"ak_id"`
@@ -391,8 +392,15 @@ func watchdogLoop() {
 		cmd := exec.Command("cmd", "/C", cfg.ComfyuiCmd)
 		// 工作目录固定为 exe 所在目录: comfyui_cmd 填同目录批处理文件名即可, 与启动方式无关
 		cmd.Dir = exeDir
-		// 分离进程: 看门狗不阻塞, ComfyUI 独立于本窗口存活
-		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x00000008 | 0x00000200} // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+		// 无头标记: bat 内 pause 分支检测后跳过(隐藏窗口无人按键, pause 会挂起堆进程)
+		cmd.Env = append(os.Environ(), "AW_HEADLESS=1")
+		// 分离进程: 看门狗不阻塞, ComfyUI 独立于本窗口存活;
+		// HideWindow+CREATE_NO_WINDOW: bat 内 netstat/ping/powershell 等一律不弹黑窗
+		// (负责人 2026-12-20 反馈弹 ping/find 窗——仅 DETACHED 不够, 缺 HideWindow)
+		cmd.SysProcAttr = &syscall.SysProcAttr{
+			HideWindow:    true,
+			CreationFlags: 0x00000008 | 0x00000200 | 0x08000000, // DETACHED | NEW_GROUP | NO_WINDOW
+		}
 		if err := cmd.Start(); err != nil {
 			log.Printf("拉起失败: %v", err)
 			continue
@@ -850,7 +858,11 @@ func applyStagedUpdate() {
 	log.Printf("已应用暂存的更新, 拉起新版...")
 	cmd := exec.Command(exePath)
 	cmd.Dir = exeDir
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x00000008 | 0x00000200} // DETACHED | NEW_GROUP
+	// 隐藏换新拉起的窗口(与看门狗同口径, 防闪黑框)
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    true,
+		CreationFlags: 0x00000008 | 0x00000200 | 0x08000000,
+	}
 	if err := cmd.Start(); err != nil {
 		log.Printf("拉起新版失败, 请手动运行 %s: %v", exePath, err)
 		return
