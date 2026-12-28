@@ -473,8 +473,7 @@ async function toggleVip() {
   if (!UD || !UD.user) return;
   const u = UD.user;
   const on = !u.vip;
-  if (!confirm((on ? '开启' : '关闭') + ' VIP: ' + u.id + ' ?
-(VIP = 不限出图/LLM 配额)')) return;
+  if (!confirm((on ? '开启' : '关闭') + ' VIP: ' + u.id + ' ?\n(VIP = 不限出图/LLM 配额)')) return;
   try {
     const r = await fetch('/api/v1/admin/users/' + encodeURIComponent(u.id) + '/vip' + location.search, {
       method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -828,8 +827,7 @@ async function wfLoad() {
   } catch (e) { /* 静默: 下次进页重试 */ }
 }
 async function wfSwitch(id) {
-  if (!confirm('切换出图模型为「' + id + '」?
-新任务立即生效, 在途任务不变。')) { wfLoad(); return; }
+  if (!confirm('切换出图模型为「' + id + '」?\n新任务立即生效, 在途任务不变。')) { wfLoad(); return; }
   try {
     const r = await fetch('/api/v1/admin/workflow' + location.search, {
       method: 'POST', headers: {'Content-Type': 'application/json'},
