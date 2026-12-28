@@ -1,8 +1,10 @@
 package main
 
 import (
+	"embed"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"sort"
 )
 
@@ -30,8 +32,42 @@ type Workflow struct {
 }
 
 // Registry 工作流注册表(白名单: LLM 只能在其中选择)。
+// defaultID = 管理面板选定的当前出图模型(空=wf-base), 所有 Resolve("") 跟随它。
 type Registry struct {
-	workflows map[string]Workflow
+	path       string
+	defaultID  string
+	workflows  map[string]Workflow
+}
+
+// tplFS 内嵌模板真源兜底(启动时 seed 到 data/workflows/, 已存在不覆盖——
+// 运行时文件为准, 管理员可直接改文件热生效)。
+//
+//go:embed workflows/tpl/*.json
+var tplFS embed.FS
+
+// SeedTemplates 把内嵌模板写入 dir(仅补缺失, 不覆盖已有)。
+func SeedTemplates(dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	entries, err := tplFS.ReadDir("workflows/tpl")
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		dst := filepath.Join(dir, e.Name())
+		if _, err := os.Stat(dst); err == nil {
+			continue // 已有: 运行时文件优先
+		}
+		b, err := tplFS.ReadFile("workflows/tpl/" + e.Name())
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(dst, b, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // DefaultRegistry 内置默认注册表(仅基础工作流;
@@ -43,6 +79,18 @@ func DefaultRegistry() *Registry {
 		Checkpoint: "z_image_turbo_int8_convrot.safetensors",
 		Steps:      8, CFG: 1.0,
 		SamplerName: "res_multistep", Scheduler: "simple",
+	})
+	r.add(Workflow{
+		ID: "wf-qwen", Name: "Qwen-Image 2.1",
+		Checkpoint: "qwen_image_2.1_int8_convrot.safetensors(另需 qwen3vl_8b CLIP + qwen_image VAE)",
+		Steps:      25, CFG: 1.0,
+		SamplerName: "euler", Scheduler: "simple",
+	})
+	r.add(Workflow{
+		ID: "wf-sensenova", Name: "SenseNova U1.6",
+		Checkpoint: "sensenova_u1.6_8b_mot_int8_convrot.safetensors(另需 8step Turbo LoRA + SenseNovaConditioning 节点)",
+		Steps:      8, CFG: 1.0,
+		SamplerName: "euler", Scheduler: "simple",
 	})
 	return r
 }
@@ -64,31 +112,84 @@ func (r *Registry) add(w Workflow) {
 }
 
 // LoadRegistry 读取注册表文件; 不存在时用默认并写回示例。
+// LoadRegistry 读取注册表文件; 不存在时用默认并写回示例。
+// 文件双格式: 新 {default, list}(面板选定模型) 与旧纯数组(自动兼容, 下次保存升新格式)。
 func LoadRegistry(path string) *Registry {
 	r := DefaultRegistry()
+	r.path = path
+	r.defaultID = "wf-base"
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		// 生成示例文件便于管理员编辑
-		list := r.List()
-		if data, err := json.MarshalIndent(list, "", "  "); err == nil {
-			_ = os.WriteFile(path, data, 0o644)
-		}
+		_ = r.save() // 生成 {default, list} 示例便于管理员编辑
 		return r
+	}
+	var obj struct {
+		Default string     `json:"default"`
+		List    []Workflow `json:"list"`
 	}
 	var list []Workflow
-	if err := json.Unmarshal(raw, &list); err != nil {
-		return r
+	if jErr := json.Unmarshal(raw, &obj); jErr == nil && (obj.Default != "" || len(obj.List) > 0) {
+		list = obj.List
+		r.defaultID = obj.Default
+	} else if jErr := json.Unmarshal(raw, &list); jErr != nil {
+		return r // 文件损坏: 用内置默认
 	}
-	r = &Registry{workflows: map[string]Workflow{}}
+	r = &Registry{path: path, defaultID: r.defaultID, workflows: map[string]Workflow{}}
 	for _, w := range list {
 		if w.ID != "" && w.Checkpoint != "" {
 			r.add(w)
 		}
 	}
+	// 内置模型缺项补齐: 文件是白名单/可自定义, 但新增内置模型(如 wf-qwen)对存量
+	// workflows.json 自动生效, 不因旧文件缺项而消失(负责人 2026-12-28)。
+	for _, w := range DefaultRegistry().workflows {
+		if _, ok := r.workflows[w.ID]; !ok {
+			r.add(w)
+		}
+	}
 	if len(r.workflows) == 0 {
-		return DefaultRegistry()
+		rr := DefaultRegistry()
+		rr.path = path
+		return rr
+	}
+	if _, ok := r.workflows[r.defaultID]; !ok {
+		r.defaultID = "wf-base"
 	}
 	return r
+}
+
+// save 落盘 {default, list} 新格式。
+func (r *Registry) save() error {
+	if r.path == "" {
+		return nil
+	}
+	out := struct {
+		Default string     `json:"default"`
+		List    []Workflow `json:"list"`
+	}{Default: r.defaultID, List: r.List()}
+	b, err := json.MarshalIndent(out, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(r.path, append(b, '\n'), 0o644)
+}
+
+// SetDefault 管理面板切换当前出图模型(白名单校验, 即时落盘生效)。
+func (r *Registry) SetDefault(id string) bool {
+	if _, ok := r.workflows[id]; !ok {
+		return false
+	}
+	r.defaultID = id
+	_ = r.save()
+	return true
+}
+
+// DefaultID 当前出图模型 ID。
+func (r *Registry) DefaultID() string {
+	if r.defaultID != "" {
+		return r.defaultID
+	}
+	return "wf-base"
 }
 
 // Get 按 ID 取工作流。
@@ -97,8 +198,13 @@ func (r *Registry) Get(id string) (Workflow, bool) {
 	return w, ok
 }
 
-// Default 默认工作流(未知 ID 的回退)。
+// Default 默认工作流: 面板选定的 defaultID 优先(未知 ID 回退 wf-base)。
 func (r *Registry) Default() Workflow {
+	if r.defaultID != "" {
+		if w, ok := r.workflows[r.defaultID]; ok {
+			return w
+		}
+	}
 	if w, ok := r.workflows["wf-base"]; ok {
 		return w
 	}

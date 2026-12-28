@@ -123,6 +123,7 @@ var migrations = []migration{
 	{17, m017AgentMulti},
 	{18, m018JobAgent},
 	{19, m019ArchivePicked},
+	{20, m020UserVIP},
 }
 
 // m001BaselineSchema 基线表结构(全部 IF NOT EXISTS, 对新库建表/对旧库无操作)。
@@ -553,29 +554,31 @@ type User struct {
 	Token     string
 	CreatedAt string
 	Disabled  bool
+	VIP       bool // VIP: 不限配额(用量照常计数)
 }
 
 // UserByToken 按令牌查询用户。
 func (s *Store) UserByToken(token string) (*User, error) {
-	return s.queryUser(`SELECT user_id, token, created_at, disabled FROM users WHERE token=?`, token)
+	return s.queryUser(`SELECT user_id, token, created_at, disabled, vip FROM users WHERE token=?`, token)
 }
 
 // UserByID 按 ID 查询用户。
 func (s *Store) UserByID(userID string) (*User, error) {
-	return s.queryUser(`SELECT user_id, token, created_at, disabled FROM users WHERE user_id=?`, userID)
+	return s.queryUser(`SELECT user_id, token, created_at, disabled, vip FROM users WHERE user_id=?`, userID)
 }
 
 func (s *Store) queryUser(q string, arg any) (*User, error) {
 	row := s.db.QueryRow(q, arg)
 	var u User
-	var disabled int
-	if err := row.Scan(&u.UserID, &u.Token, &u.CreatedAt, &disabled); err != nil {
+	var disabled, vip int
+	if err := row.Scan(&u.UserID, &u.Token, &u.CreatedAt, &disabled, &vip); err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil
 		}
 		return nil, err
 	}
 	u.Disabled = disabled != 0
+	u.VIP = vip != 0
 	return &u, nil
 }
 
@@ -1105,7 +1108,7 @@ func (s *Store) GetDrift(userID string) (string, error) {
 
 // AllUsers 管理看板用。
 func (s *Store) AllUsers() ([]User, error) {
-	rows, err := s.db.Query(`SELECT user_id, token, created_at, disabled FROM users ORDER BY created_at DESC`)
+	rows, err := s.db.Query(`SELECT user_id, token, created_at, disabled, vip FROM users ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -1113,11 +1116,12 @@ func (s *Store) AllUsers() ([]User, error) {
 	var out []User
 	for rows.Next() {
 		var u User
-		var disabled int
-		if err := rows.Scan(&u.UserID, &u.Token, &u.CreatedAt, &disabled); err != nil {
+		var disabled, vip int
+		if err := rows.Scan(&u.UserID, &u.Token, &u.CreatedAt, &disabled, &vip); err != nil {
 			return nil, err
 		}
 		u.Disabled = disabled != 0
+		u.VIP = vip != 0
 		out = append(out, u)
 	}
 	return out, rows.Err()
@@ -1446,6 +1450,29 @@ func m019ArchivePicked(db *sql.DB) error {
 	}
 	_, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_archive_picked ON archive(picked, picked_at)`)
 	return err
+}
+
+// m020UserVIP 用户 VIP 属性(负责人 2026-12-28): VIP 不限配额, 面板详情开关。
+func m020UserVIP(db *sql.DB) error {
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('users') WHERE name='vip'`).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return nil
+	}
+	_, err := db.Exec(`ALTER TABLE users ADD COLUMN vip INTEGER NOT NULL DEFAULT 0`)
+	return err
+}
+
+// SetUserVIP 开关用户 VIP(面板详情抽屉)。
+func (s *Store) SetUserVIP(userID string, on bool) (bool, error) {
+	res, err := s.db.Exec(`UPDATE users SET vip=? WHERE user_id=?`, b2i(on), userID)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n == 1, nil
 }
 
 // JobCounts 队列即时计数(待领/渲染中), 面板系统页用。

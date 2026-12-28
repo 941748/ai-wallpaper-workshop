@@ -60,6 +60,7 @@ tr:last-child td{border-bottom:none}
 tbody tr:hover{background:#1a2740}
 code{color:var(--acc)}
 .mut{color:#64748b}.top{color:#4ade80}.bad{color:#f87171}
+.vipb{display:inline-block;font-size:11px;font-weight:700;color:#8a6d1a;background:#fdf3d0;border:1px solid #e8d48b;border-radius:4px;padding:0 6px;letter-spacing:1px;vertical-align:1px}
 .lights{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
 .light{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 15px;font-size:12.5px;display:flex;align-items:center;gap:8px}
 .light::before{content:'';width:9px;height:9px;border-radius:50%;flex:none}
@@ -197,7 +198,7 @@ select.pti,select{background:var(--bg);border:1px solid var(--line);color:var(--
 <div class="scroll"><table>
 <tr><th>user_id</th><th>设备</th><th>注册</th><th>最近出图</th><th>出图数</th><th>操作</th></tr>
 {{range .UserRows}}<tr>
-<td><code>{{.UserID}}</code>{{if .Disabled}} <span class="bad">禁用</span>{{end}}</td>
+<td><code>{{.UserID}}</code>{{if .VIP}} <span class="vipb">VIP</span>{{end}}{{if .Disabled}} <span class="bad">禁用</span>{{end}}</td>
 <td>{{.DevN}}</td>
 <td>{{.CreatedAt}}</td><td>{{if .LastAt}}{{.LastAt}}{{else}}<span class="mut">—</span>{{end}}</td>
 <td>{{.PromptCount}}</td>
@@ -352,6 +353,7 @@ select.pti,select{background:var(--bg);border:1px solid var(--line);color:var(--
 <div class="kpi"><div class="l">OSS 存储</div><div class="v" style="font-size:15px" id="kKOss">{{.KOss}}</div></div>
 <div class="kpi"><div class="l">OSS 连通</div><div class="v" style="font-size:15px" id="kKOssLink">{{.KOssLink}}</div></div>
 <div class="kpi"><div class="l">提示词配置(prompts.json)</div><div class="v" style="font-size:15px" id="kPromptsConf">{{.KPROMPTS}}</div></div>
+<div class="kpi"><div class="l">出图模型(切换即生效)</div><div class="v" style="font-size:14px"><select id="wfSel" onchange="wfSwitch(this.value)" style="background:var(--bg);color:var(--fg);border:1px solid var(--line);padding:4px 8px;border-radius:6px"><option>加载中…</option></select></div></div>
 </div>
 <h2>用量(近 7 天)</h2>
 <div class="charts"><div class="chart"><h3>LLM / 出图 调用次数</h3><div class="box" id="cUsage"></div></div></div>
@@ -466,6 +468,31 @@ async function drawSiteTrend(g) {
 }
 document.querySelectorAll('#stG button').forEach(b => { b.onclick = () => drawSiteTrend(b.dataset.g); });
 
+// toggleVip 详情抽屉 VIP 开关(不限配额; 用量照常计数)。
+async function toggleVip() {
+  if (!UD || !UD.user) return;
+  const u = UD.user;
+  const on = !u.vip;
+  if (!confirm((on ? '开启' : '关闭') + ' VIP: ' + u.id + ' ?
+(VIP = 不限出图/LLM 配额)')) return;
+  try {
+    const r = await fetch('/api/v1/admin/users/' + encodeURIComponent(u.id) + '/vip' + location.search, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({on: on}),
+    });
+    const j = await r.json();
+    if (!j.success) throw new Error(j.error || 'fail');
+    openUser(u.id); // 刷新抽屉(徽标/按钮态)
+    document.querySelectorAll('#us tr').forEach(tr => {
+      if (tr.textContent.indexOf(u.id) >= 0) {
+        let td = tr.querySelector('td');
+        if (on && !td.querySelector('.vipb')) td.insertAdjacentHTML('beforeend', ' <span class="vipb">VIP</span>');
+        if (!on) { const b = td.querySelector('.vipb'); if (b) b.remove(); }
+      }
+    });
+  } catch (e) { alert('操作失败: ' + e.message); }
+}
+
 // delUser 删除身份: 第一次确认 → 有数据时服务端回 need_force → 第二次强文案确认 → force 重发
 async function delUser(uid, el) {
   if (!confirm('删除身份 ' + uid + ' ?')) return;
@@ -512,9 +539,10 @@ async function openUser(uid) {
   } catch (e) { body.innerHTML = '<div class="loading bad">加载失败: ' + esc(e.message) + '</div>'; return; }
   UD = d;
   const u = d.user;
-  let h = '<h3>' + esc(u.id) + (u.disabled ? ' <span class="bad">禁用</span>' : '') + '</h3>';
+  let h = '<h3>' + esc(u.id) + (u.vip ? ' <span class="vipb">VIP</span>' : '') + (u.disabled ? ' <span class="bad">禁用</span>' : '') + '</h3>';
   h += '<div class="sub">注册 ' + esc(u.created) + ' · 最后活跃 ' + esc(u.active || '—') +
-       ' · 客户端 ' + esc(u.ver || '未上报') + ' · 出图 ' + u.prompts + ' 张 · 最近出图 ' + esc(u.last_prompt || '—') + '</div>';
+       ' · 客户端 ' + esc(u.ver || '未上报') + ' · 出图 ' + u.prompts + ' 张 · 最后出图 ' + esc(u.last_prompt || '—') +
+       ' · <button class="tbtn" style="padding:2px 12px;font-size:12px" onclick="toggleVip()">' + (u.vip ? '关闭 VIP' : '开启 VIP') + '</button> <span class="mut" style="font-size:12px">VIP 不限配额</span></div>';
   // 风格包 + 五维词条纯显示(负责人 2026-12-02: 去掉画像与偏好编辑区, 抽屉只读)
   const ed = d.edit || {};
   const pDims = ed.dims || [];
@@ -785,6 +813,31 @@ function drawSy() {
       {name:'出图', type:'bar', data:u.gen, barMaxWidth:16}
     ]
   });
+  wfLoad();
+}
+// ---- 出图模型选择(面板热切换: Z-Image / Qwen-Image 2.1 / SenseNova U1.6) ----
+async function wfLoad() {
+  try {
+    const r = await fetch('/api/v1/admin/workflow' + location.search);
+    const j = await r.json();
+    if (!j.success) return;
+    const sel = document.getElementById('wfSel');
+    sel.innerHTML = (j.data.list || []).map(w =>
+      '<option value="' + esc(w.id) + '"' + (w.id === j.data.default ? ' selected' : '') + '>' +
+      esc(w.name || w.id) + '</option>').join('');
+  } catch (e) { /* 静默: 下次进页重试 */ }
+}
+async function wfSwitch(id) {
+  if (!confirm('切换出图模型为「' + id + '」?
+新任务立即生效, 在途任务不变。')) { wfLoad(); return; }
+  try {
+    const r = await fetch('/api/v1/admin/workflow' + location.search, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({default: id}),
+    });
+    const j = await r.json();
+    if (!j.success) throw new Error(j.error || 'fail');
+  } catch (e) { alert('切换失败: ' + e.message); wfLoad(); }
 }
 // ---- 提示词编辑器: 状态与加载 ----
 let PRV = null;   // 服务端视图(GET 响应)
@@ -1399,6 +1452,7 @@ type userTblRow struct {
 	DevN                                int64 // 绑定设备数
 	DislikeN                            int
 	Disabled                            bool
+	VIP                                 bool
 }
 
 // cnLabel 维度值中文名(词典缺失回退英文键; dict=nil 回退内置)。
@@ -1660,6 +1714,32 @@ func (a *API) handleAdminDeleteUser(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, map[string]bool{"ok": true})
 }
 
+// handleAdminUserVIP POST /api/v1/admin/users/{uid}/vip {on} 详情抽屉 VIP 开关(不限配额)。
+func (a *API) handleAdminUserVIP(w http.ResponseWriter, r *http.Request) {
+	if a.adminToken == "" || r.URL.Query().Get("token") != a.adminToken {
+		http.NotFound(w, r)
+		return
+	}
+	var body struct {
+		On bool `json:"on"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil {
+		writeFail(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	ok, err := a.st.SetUserVIP(r.PathValue("uid"), body.On)
+	if err != nil {
+		writeFail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !ok {
+		writeFail(w, http.StatusNotFound, "用户不存在")
+		return
+	}
+	a.logf("用户 %s VIP → %v", r.PathValue("uid"), body.On)
+	writeOK(w, map[string]bool{"vip": body.On})
+}
+
 // handleAdminUserDetail GET /api/v1/admin/users/{uid}/detail 单用户 360°(详情抽屉数据)。
 // 含身份/画像/配额/设备(last_seen)/出图缩略图(OSS 签名)/任务流水/可归因访问 IP。
 func (a *API) handleAdminUserDetail(w http.ResponseWriter, r *http.Request) {
@@ -1786,7 +1866,7 @@ func (a *API) handleAdminUserDetail(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, map[string]any{
 		"user": map[string]any{
 			"id": uid, "created": pr.CreatedAt, "active": active,
-			"disabled": pr.Disabled, "ver": pr.ClientVer,
+			"disabled": pr.Disabled, "vip": pr.VIP, "ver": pr.ClientVer,
 			"prompts": pr.PromptCount, "last_prompt": pr.LastPromptAt,
 			"packs": packCN(pr.Packs), "tops": topsCN, "dislikes": dislikes,
 		},
@@ -2025,7 +2105,7 @@ func (a *API) handleAdmin(w http.ResponseWriter, r *http.Request) {
 			Style: tops["style"], Subject: tops["subject"], Palette: tops["palette"],
 			Mood: tops["mood"], Comp: tops["composition"],
 			DevN:     pr.DevN,
-			DislikeN: disN, Disabled: pr.Disabled,
+			DislikeN: disN, Disabled: pr.Disabled, VIP: pr.VIP,
 		})
 	}
 	data["UserRows"] = userRows
@@ -2274,6 +2354,9 @@ func (a *API) registerAdmin(mux *http.ServeMux, wrap func(http.HandlerFunc) http
 	mux.Handle("GET /api/v1/admin/picks", wrap(a.handleAdminPicksList))
 	mux.Handle("POST /api/v1/admin/picks/toggle", wrap(a.handleAdminPickToggle))
 	mux.Handle("GET /api/v1/admin/sitetrend", wrap(a.handleAdminSiteTrend))
+	mux.Handle("POST /api/v1/admin/users/{uid}/vip", wrap(a.handleAdminUserVIP))
+	mux.Handle("GET /api/v1/admin/workflow", wrap(a.handleAdminWorkflowGet))
+	mux.Handle("POST /api/v1/admin/workflow", wrap(a.handleAdminWorkflowSet))
 	mux.Handle("GET /admin/migrate-oss", wrap(a.handleMigrateOSS))
 	mux.Handle("GET /admin/echarts.min.js", wrap(a.handleEcharts))
 }

@@ -31,7 +31,7 @@ func (a *API) handleNext(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scope := a.genScope(u, req.DeviceID)
-	if !a.checkQuotaScope(scope, "llm") {
+	if !u.VIP && !a.checkQuotaScope(scope, "llm") { // VIP 不限 LLM 配额
 		quotaFail(w)
 		return
 	}

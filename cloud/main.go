@@ -56,6 +56,10 @@ func main() {
 		}
 	}
 
+	// 工作流模板真源: 内嵌三模型模板补缺到 data/workflows/(运行时文件优先, 管理员可改)
+	if err := SeedTemplates(filepath.Join(dataDir, "workflows")); err != nil {
+		logf("模板 seed 失败: %v", err)
+	}
 	reg := LoadRegistry(filepath.Join(dataDir, "workflows.json"))
 
 	llmClient := llm.New(env("AW_LLM_BASE", "https://token-plan-cn.xiaomimimo.com/v1"), env("AW_LLM_KEY", ""), env("AW_LLM_MODEL", "mimo-v2.6-flash"))

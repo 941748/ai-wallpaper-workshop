@@ -36,6 +36,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -49,7 +50,8 @@ import (
 // v1.1.0: P5——按物理尺寸自算渲染尺寸(max_side 限宽)并放大回物理再上传。
 // v1.2.0: 多出图机——所有请求上报 X-Agent-Id(机器名), 云端按台记心跳/任务归属。
 // v1.2.1: 拉起外部命令隐藏窗口(修 bat 内 ping/find/powershell 弹黑窗)。
-const Version = "1.2.1"
+// v1.2.2: 启动+每6h从云端同步全部工作流模板(保持单文件, 换模板/加模型无需碰出图机)。
+const Version = "1.2.2"
 
 type ossConf struct {
 	AkID     string `json:"ak_id"`
@@ -147,6 +149,7 @@ func main() {
 	go watchdogLoop()
 	go updateCheckLoop()
 	go sseLoop()
+	go templateSyncLoop() // 启动+每6h从云端同步工作流模板
 
 	claimBackoffBase := time.Duration(cfg.PollSeconds) * time.Second
 	failStreak := 0
@@ -490,6 +493,47 @@ func reportRendered(jobID string, ok bool, ossKey, errMsg string) error {
 // ---------- 工作流模板(本地文件, 换模型不动代码) ----------
 
 // loadTemplate 按 workflow_id 取模板: workflows/{id}.json → 回落 default.json。
+// syncTemplates 从云端拉全部工作流模板落盘(内容有变化才覆盖)——
+// aw-agent 保持单文件分发, 模板与新模型全走云端下发(负责人 2026-12-28)。
+func syncTemplates() {
+	var out struct {
+		Templates map[string]string `json:"templates"`
+	}
+	if err := agentGet("/api/v1/agent/templates", &out); err != nil {
+		log.Printf("模板同步失败: %v", err)
+		return
+	}
+	var updated []string
+	for id, content := range out.Templates {
+		if id == "" || content == "" {
+			continue
+		}
+		path := filepath.Join(wfDir, id+".json")
+		if old, err := os.ReadFile(path); err == nil && string(old) == content {
+			continue // 未变化
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			log.Printf("模板写入失败(%s): %v", id, err)
+			continue
+		}
+		updated = append(updated, id)
+	}
+	if len(updated) > 0 {
+		sort.Strings(updated)
+		log.Printf("工作流模板已同步: %s", strings.Join(updated, ", "))
+	}
+}
+
+// templateSyncLoop 启动即同步一次, 之后每 6 小时一次(服务端换模板自动跟上)。
+func templateSyncLoop() {
+	syncTemplates()
+	t := time.NewTicker(6 * time.Hour)
+	defer t.Stop()
+	for range t.C {
+		syncTemplates()
+	}
+}
+
 func loadTemplate(workflowID string) ([]byte, error) {
 	if workflowID != "" {
 		if b, err := os.ReadFile(filepath.Join(wfDir, workflowID+".json")); err == nil {

@@ -176,6 +176,7 @@ func (a *API) Routes() http.Handler {
 	mux.HandleFunc("POST /api/v1/agent/claim", a.handleAgentClaim)
 	mux.HandleFunc("GET /api/v1/agent/stream", a.handleAgentStream)
 	mux.HandleFunc("GET /api/v1/agent/latest", a.handleAgentLatest)
+	mux.HandleFunc("GET /api/v1/agent/templates", a.handleAgentTemplates) // 出图机同步工作流模板
 	mux.HandleFunc("POST /api/v1/agent/rendered", a.handleAgentRendered)
 	return mux
 }
@@ -233,6 +234,9 @@ func (a *API) requireUser(w http.ResponseWriter, r *http.Request) (*store.User, 
 }
 
 func (a *API) checkQuota(u *store.User, kind string) bool {
+	if u.VIP {
+		return true // VIP 不限配额(用量照常 bump, 统计不断)
+	}
 	return a.checkQuotaScope(u.UserID, kind)
 }
 
@@ -266,6 +270,9 @@ func (a *API) genScope(u *store.User, deviceID string) string {
 
 // checkGenQuota 按设备作用域检查出图配额(小时上限共用 genHour, 日上限安卓用 androidGenDay)。
 func (a *API) checkGenQuota(u *store.User, deviceID string) bool {
+	if u.VIP {
+		return true // VIP 不限出图配额(用量照常计数)
+	}
 	scope := a.genScope(u, deviceID)
 	_, genH, err := a.st.UsageHour(scope)
 	if err != nil {

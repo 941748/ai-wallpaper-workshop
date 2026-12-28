@@ -298,6 +298,7 @@ type UserPrefRow struct {
 	Disliked     string // JSON []string
 	ClientVer    string // 最近上报的客户端版本, ""=尚未上报
 	DevN         int64  // 绑定设备数(devices 表, 面板用户列)
+	VIP          bool   // VIP: 不限配额(面板列表徽标+详情开关)
 }
 
 // AdminUserPrefRows 全部用户 LEFT JOIN 画像快照 + 出图数/最近出图(最近出图倒序, 无出图按注册倒序)。
@@ -308,7 +309,8 @@ func (s *Store) AdminUserPrefRows() ([]UserPrefRow, error) {
   COALESCE((SELECT COUNT(*) FROM archive p WHERE p.user_id = u.user_id), 0),
   COALESCE((SELECT MAX(p.created_at) FROM archive p WHERE p.user_id = u.user_id), '') AS last_at,
   COALESCE(pr.profile, ''), COALESCE(pr.packs, ''), COALESCE(pr.disliked, ''), u.client_ver,
-  COALESCE((SELECT COUNT(*) FROM devices d WHERE d.user_id = u.user_id), 0) AS dev_n
+  COALESCE((SELECT COUNT(*) FROM devices d WHERE d.user_id = u.user_id), 0) AS dev_n,
+  u.vip
 FROM users u LEFT JOIN user_profiles pr ON pr.user_id = u.user_id
 ORDER BY last_at DESC, u.created_at DESC`)
 	if err != nil {
@@ -318,12 +320,13 @@ ORDER BY last_at DESC, u.created_at DESC`)
 	var out []UserPrefRow
 	for rows.Next() {
 		var r UserPrefRow
-		var disabled int
+		var disabled, vip int
 		if err := rows.Scan(&r.UserID, &r.CreatedAt, &disabled, &r.PromptCount,
-			&r.LastPromptAt, &r.Profile, &r.Packs, &r.Disliked, &r.ClientVer, &r.DevN); err != nil {
+			&r.LastPromptAt, &r.Profile, &r.Packs, &r.Disliked, &r.ClientVer, &r.DevN, &vip); err != nil {
 			return nil, err
 		}
 		r.Disabled = disabled != 0
+		r.VIP = vip != 0
 		out = append(out, r)
 	}
 	return out, rows.Err()

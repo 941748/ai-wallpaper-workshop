@@ -1,0 +1,161 @@
+{
+  "1": {
+    "inputs": {
+      "ckpt_name": "sensenova_u1.6_8b_mot_int8_convrot.safetensors"
+    },
+    "class_type": "CheckpointLoaderSimple",
+    "_meta": {
+      "title": "Checkpoint加载器（简易）",
+      "cnr_id": "comfy-core",
+      "ver": "0.47.0"
+    }
+  },
+  "2": {
+    "inputs": {
+      "task": "image",
+      "max_tokens": 1024,
+      "conditioning": [
+        "3",
+        0
+      ],
+      "clip": [
+        "1",
+        1
+      ],
+      "negative": [
+        "4",
+        0
+      ]
+    },
+    "class_type": "SenseNovaConditioning",
+    "_meta": {
+      "title": "SenseNova 条件",
+      "cnr_id": "comfy-core",
+      "ver": "0.47.0"
+    }
+  },
+  "3": {
+    "inputs": {
+      "text": "{{POSITIVE}}",
+      "clip": [
+        "1",
+        1
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "Prompt",
+      "cnr_id": "comfy-core",
+      "ver": "0.47.0"
+    }
+  },
+  "4": {
+    "inputs": {
+      "text": "{{NEGATIVE}}",
+      "clip": [
+        "1",
+        1
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "Negative",
+      "cnr_id": "comfy-core",
+      "ver": "0.47.0"
+    }
+  },
+  "5": {
+    "inputs": {
+      "width": {{WIDTH}},
+      "height": {{HEIGHT}},
+      "batch_size": 1
+    },
+    "class_type": "EmptyHiDreamO1LatentImage",
+    "_meta": {
+      "title": "Size (width x height)",
+      "cnr_id": "comfy-core",
+      "ver": "0.47.0"
+    }
+  },
+  "6": {
+    "inputs": {
+      "lora_name": "sensenova_u1.6_8b_mot_8step_lora_bf16.safetensors",
+      "strength_model": 1,
+      "model": [
+        "1",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "Turbo LoRA (8 steps)",
+      "cnr_id": "comfy-core",
+      "ver": "0.47.0"
+    }
+  },
+  "7": {
+    "inputs": {
+      "seed": {{SEED}},
+      "steps": 8,
+      "cfg": 1,
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "denoise": 1,
+      "model": [
+        "6",
+        0
+      ],
+      "positive": [
+        "2",
+        0
+      ],
+      "negative": [
+        "2",
+        2
+      ],
+      "latent_image": [
+        "5",
+        0
+      ]
+    },
+    "class_type": "KSampler",
+    "_meta": {
+      "title": "KSampler (Turbo 8 steps)",
+      "cnr_id": "comfy-core",
+      "ver": "0.47.0"
+    }
+  },
+  "8": {
+    "inputs": {
+      "samples": [
+        "7",
+        0
+      ],
+      "vae": [
+        "1",
+        2
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE解码",
+      "cnr_id": "comfy-core",
+      "ver": "0.47.0"
+    }
+  },
+  "9": {
+    "inputs": {
+      "filename_prefix": "sensenova_",
+      "images": [
+        "8",
+        0
+      ]
+    },
+    "class_type": "SaveImage",
+    "_meta": {
+      "title": "保存图像",
+      "cnr_id": "comfy-core",
+      "ver": "0.47.0"
+    }
+  }
+}
