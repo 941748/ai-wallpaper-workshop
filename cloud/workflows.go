@@ -198,12 +198,16 @@ func (r *Registry) Get(id string) (Workflow, bool) {
 	return w, ok
 }
 
-// Default 默认工作流: 面板选定的 defaultID 优先(未知 ID 回退 wf-base)。
+// Default 默认工作流: defaultID 以文件为准现读(双进程内存态不同步——面板 SetDefault
+// 落盘在面板进程, 服务进程的 Registry 是启动时加载的, 不重读则切换永不生效;
+// 负责人 2026-12-28 报切换无效的根因), 再回退内存与 wf-base。
 func (r *Registry) Default() Workflow {
-	if r.defaultID != "" {
-		if w, ok := r.workflows[r.defaultID]; ok {
-			return w
-		}
+	id := r.readFileDefault()
+	if id == "" {
+		id = r.defaultID
+	}
+	if w, ok := r.workflows[id]; ok {
+		return w
 	}
 	if w, ok := r.workflows["wf-base"]; ok {
 		return w
@@ -212,6 +216,24 @@ func (r *Registry) Default() Workflow {
 		return w
 	}
 	return Workflow{ID: "wf-base", Checkpoint: "z_image_turbo_int8_convrot.safetensors", Steps: 8, CFG: 1}
+}
+
+// readFileDefault 从注册表现读 default 字段(文件不存在/旧数组格式返回 "")。
+func (r *Registry) readFileDefault() string {
+	if r.path == "" {
+		return ""
+	}
+	b, err := os.ReadFile(r.path)
+	if err != nil {
+		return ""
+	}
+	var obj struct {
+		Default string `json:"default"`
+	}
+	if json.Unmarshal(b, &obj) != nil {
+		return ""
+	}
+	return obj.Default
 }
 
 // Resolve 白名单校验: 非法 ID 回退默认。
