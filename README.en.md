@@ -81,7 +81,7 @@ Settings panel: current wallpaper (feedback / swap now) → preferences (five-di
 └──────────────────────────┬────────────────────────────────────────┘
           Claim & report (render machine aw-agent dials out, outbound only)
 ┌──────────────────────────▼────────────────────────────────────────┐
-│  Render machine aw-agent (single process, replaces frpc tunnel)   │
+│  Render machine aw-agent (single file, multi-machine ready)       │
 │  claim → inject template placeholders → ComfyUI (any of 3 models) │
 │  → JPEG transcode → upload   ComfyUI watchdog auto-restart ·      │
 │  crash self-heal · versioning & auto-update                       │
@@ -209,7 +209,7 @@ Uninstall: Settings → Service & Schedule → delete the scheduled task, then d
 Rendering is performed locally by `aw-agent` on the render machine after it claims tasks from the cloud; on the ComfyUI side you only need:
 
 1. Local reachability is enough: aw-agent probes `127.0.0.1` on ports 8188/18188 -
-   **no inbound ports may be opened to the cloud or LAN** (the frpc tunnel has been retired).
+   **no inbound ports may be opened to the cloud or LAN**.
 2. Install the files for each enabled model - switch a model in the admin console and the render machine must have it:
 
    - **Z-Image Turbo (default)**:
