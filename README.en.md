@@ -12,7 +12,7 @@
 
 **AI Wallpaper Workshop** is not a wallpaper gallery — it is a wallpaper generator that works for you alone:
 a Windows scheduled task fires silently every hour → a cloud LLM plans the prompt from your preference profile and recent history →
-ComfyUI (Z-Image Turbo) renders the image → it is fitted to your screen's physical resolution → the desktop wallpaper is replaced. **You do nothing.**
+ComfyUI renders the image (Z-Image Turbo by default; Qwen-Image 2.1 / SenseNova U1.6 switchable in the console) → it is fitted to your screen's physical resolution → the desktop wallpaper is replaced. **You do nothing.**
 
 No sign-up, no login, no tray icon, no resident process — close the window and there is no process left in the system.
 
@@ -33,8 +33,14 @@ No sign-up, no login, no tray icon, no resident process — close the window and
 
 ## Features
 
-- **Effortless preference learning**: a five-dimension questionnaire (style / subject / palette / mood / composition, with one-click style packs) builds your profile;
-  afterwards it detects preference drift from your natural actions (resetting preferences, re-applying a past wallpaper, satisfaction check-ins) and quietly refines the profile.
+- **Three open-source render models, switched in one click**: Z-Image Turbo (default) / Qwen-Image 2.1 / SenseNova U1.6 -
+  the admin console "Render Model" switch takes effect immediately; templates are auto-synced to the render machine (at startup + every 6 hours), so switching models never touches the machine.
+- **VIP = unlimited quota**: one toggle in the admin user drawer lifts all render/LLM quotas (usage is still counted for stats).
+- **Multi-render-machine ready**: heartbeats are tracked per machine name, task claims record ownership, and the console shows each machine online/offline - a second machine just runs the same aw-agent and joins, zero cloud config.
+- **Condensed fallback prompts**: if the LLM times out, a short "style + subject" phrase is sent straight to the renderer instead of raw tags; the swap wait timeout is now 60 s.
+- **Curated picks on the website**: browse every rendered wallpaper in the console, click a thumbnail for the full-size view, and check it to feature it on the site gallery - with a 3-per-10-min per-IP download cap that guides visitors to the client.
+- **Preferences take effect instantly**: one-click style packs + five-dimension fine-tuning (tap once = like, twice = dislike) + custom keywords, auto-saved;
+  satisfaction check-ins and your action signals trigger drift detection that quietly refines the profile.
 - **Hourly automatic refresh**: the scheduled task launches a process that lives for seconds — it renders, swaps, and exits, with nothing running in the background.
 - **Cloud LLM planning + silent fallback**: the LLM plans the next image from your profile, the last 10 rounds, and drift events;
   if it is unreachable or times out, it falls back to the local weighted-sampling engine transparently.
@@ -46,7 +52,7 @@ No sign-up, no login, no tray icon, no resident process — close the window and
 - **Favorites & delete sync to the cloud**: every local image can be hearted or deleted (timestamp-named archives included), cloud copies are cleaned up alongside, and phone and PC see the same favorites.
 - **All paired devices at a glance**: the Settings page lists every paired device — phones show their model, PCs show their machine name.
 - **Staged swap progress**: "Swap Now" renders on demand with four playful progress stages — planning → cloud rendering (with seconds) → download → apply.
-- **9 preset style packs, updated live from the cloud**: a pack is just a skeleton (a few tags per dimension) — fine-tune the rest in the questionnaire; the dictionary is served from the cloud, so updates take effect instantly with no client upgrade; entry direction-words and style packs can be edited right in the admin console ("Prompts" tab) — saved changes go live immediately.
+- **Style packs, added/removed live from the cloud**: a pack is just a skeleton (a few tags per dimension) - fine-tune the rest on the Preferences page; the dictionary is served from the cloud, so updates take effect instantly with no client upgrade; entry direction-words and style packs can be edited right in the admin console ("Prompts" tab) — saved changes go live immediately.
 - **Lightweight**: the client is a ~14 MB single file (compiled Go, no runtime dependencies).
 
 ## Screenshots
@@ -76,7 +82,7 @@ Settings panel: current wallpaper (feedback / swap now) → preferences (five-di
           Claim & report (render machine aw-agent dials out, outbound only)
 ┌──────────────────────────▼────────────────────────────────────────┐
 │  Render machine aw-agent (single process, replaces frpc tunnel)   │
-│  claim → inject local workflow template → ComfyUI (Z-Image Turbo) │
+│  claim → inject template placeholders → ComfyUI (any of 3 models) │
 │  → JPEG transcode → upload   ComfyUI watchdog auto-restart ·      │
 │  crash self-heal · versioning & auto-update                       │
 └──────────────────────────┬────────────────────────────────────────┘
@@ -90,8 +96,8 @@ Settings panel: current wallpaper (feedback / swap now) → preferences (five-di
 
 ### How preferences are "learned"
 
-1. **Tri-state questionnaire**: 90 tags across five dimensions (style 22 / subject 42 / palette 6 / mood 10 / composition 10),
-   picked as "like / neutral / dislike" and mapped to profile weights (0.9 / 0.3 / 0.05); style packs can be checked in one click.
+1. **Tri-state fine-tuning**: five-dimension tags come from the server-side dictionary (editable in the admin Prompts tab, effective with no client upgrade),
+   picked as "like / neutral / dislike" and mapped to profile weights (0.9 / 0.3 / 0.05); style packs can be multi-selected in one click.
 2. **Drift detection**: only real user actions are adopted (resetting preferences, re-applying a wallpaper, adjusting weights, check-in choices);
    the profile is refined once same-direction evidence accumulates. It never relies on guessed signals like "how long a wallpaper survived", avoiding intrusion and misjudgement.
 
@@ -102,7 +108,7 @@ The rendering pipeline has a single shape: **client → cloud → render machine
 ### Cloud deployment
 
 1. A server (may be the same machine): compile and run the cloud service (see "Cloud service deployment"), configure the LLM key and OSS credentials.
-2. A render machine: ComfyUI + a consumer NVIDIA GPU (Z-Image Turbo, ~30 s/image at 1080p), plus `aw-agent.exe` (see "ComfyUI checklist") — it claims tasks, renders and uploads; no inbound ports needed.
+2. A render machine: ComfyUI + a consumer NVIDIA GPU (~30 s/image depending on model and size), plus `aw-agent.exe` (see "ComfyUI checklist") - it claims tasks, renders and uploads; no inbound ports needed.
 3. The cloud service address is preconfigured — just double-click and run.
 
 ## Build
@@ -139,7 +145,8 @@ go build -trimpath -ldflags "-s -w -H=windowsgui" -o dist\AIWallpaper.exe .
 wallpaper/
 ├── main.go                       # no args = GUI (settings panel); --tick = one silent run; --apply-update = swap helper
 ├── build.ps1                     # one-shot build (tests → client → cloud service)
-├── assets/workflow_template.json # Z-Image Turbo workflow template (placeholder injection; aw-agent default.json shares it)
+├── assets/workflow_template.json # Z-Image template (same source as cloud/workflows/tpl/wf-base.json)
+├── cloud/workflows/tpl/        # placeholder templates for all 3 models (embedded seed; aw-agent auto-syncs)
 ├── aw-agent/                    # render-machine unified agent (claim & render + OSS upload + watchdog + auto-update)
 ├── internal/
 │   ├── config/                   # config & profile read/write (%LOCALAPPDATA%\AIWallpaper)
@@ -175,7 +182,7 @@ wallpaper/
 | `AIWallpaper.exe --tick` | Fired hourly by the scheduled task: renders and swaps the wallpaper silently with no window, then exits |
 | `AIWallpaper.exe --apply-update ...` | Internal swap helper (used by silent self-update; ordinary users need not care) |
 
-Settings panel tabs: Current Wallpaper (feedback / Swap Now) | Preferences (weights / reset) | History (local & cloud favorites, delete, favorites-only) | Settings (interval / task repair / updates / device sync) |
+Settings panel tabs: Current Wallpaper (feedback / Swap Now) | Preferences (packs / fine-tune / custom keywords) | History (local & cloud favorites, delete, favorites-only) | Settings (interval / task repair / updates / device sync) |
 History (thumbnails / re-apply / open local gallery) | Sync (anonymous user_id / QR pairing for a new device) | Update & Check-in (version / check for updates / check-in cycle).
 
 All the manual actions above (resetting preferences, re-applying from History, adjusting weights) are recorded locally as drift events and reported to the cloud,
@@ -201,34 +208,42 @@ Uninstall: Settings → Service & Schedule → delete the scheduled task, then d
 
 Rendering is performed locally by `aw-agent` on the render machine after it claims tasks from the cloud; on the ComfyUI side you only need:
 
-1. Local reachability is enough: aw-agent probes `127.0.0.1` on ports 8188/18188 —
+1. Local reachability is enough: aw-agent probes `127.0.0.1` on ports 8188/18188 -
    **no inbound ports may be opened to the cloud or LAN** (the frpc tunnel has been retired).
-2. Install the models required by the Z-Image Turbo workflow:
+2. Install the files for each enabled model - switch a model in the admin console and the render machine must have it:
 
-   - `models/diffusion_models/z_image_turbo_int8_convrot.safetensors` (UNet)
-   - `models/text_encoders/qwen_3_4b_fp4_mixed.safetensors` (CLIP, lumina2)
-   - `models/vae/ae.safetensors` (VAE)
+   - **Z-Image Turbo (default)**:
+     - `models/diffusion_models/z_image_turbo_int8_convrot.safetensors` (UNet)
+     - `models/text_encoders/qwen_3_4b_fp4_mixed.safetensors` (CLIP, lumina2)
+     - `models/vae/ae.safetensors` (VAE)
+   - **Qwen-Image 2.1**:
+     - `qwen_image_2.1_int8_convrot.safetensors` (UNET) / `qwen3vl_8b_int8_convrot.safetensors` (CLIP)
+     - `qwen_image_2.1_vae_bf16.safetensors` (VAE) / custom node `TextEncodeQwenImage21`
+   - **SenseNova U1.6**:
+     - `sensenova_u1.6_8b_mot_int8_convrot.safetensors` (checkpoint)
+     - `sensenova_u1.6_8b_mot_8step_lora_bf16.safetensors` (8-step Turbo LoRA)
+     - custom node `SenseNovaConditioning`
 
-3. **The workflow template ships with aw-agent**: `default.json` next to the exe is the template, carrying
-   `{{POSITIVE}}/{{NEGATIVE}}/{{WIDTH}}/{{HEIGHT}}/{{SEED}}` placeholders — swap models or workflows by editing this one file, no code changes.
-   The server-side `clouddata/workflows.json` registry (auto-generated on first start) selects workflow IDs and the output size range (min_side/max_side);
-   unknown IDs fall back to `default.json`. Registry example:
+3. **Workflow templates sync automatically**: the source of truth lives in the cloud (`data/workflows/`, three
+   placeholder templates seeded with the server binary); aw-agent pulls them at startup and every 6 hours into
+   `{workflow_id}.json` - **switching or editing models never requires copying files**. All templates carry
+   `{{POSITIVE}}/{{NEGATIVE}}/{{WIDTH}}/{{HEIGHT}}/{{SEED}}`: physical resolution per device is injected and the
+   seed is random every round (the machine only render-limits via `max_side` and upscales back).
+4. The cloud registry `data/workflows.json` (data source for the console model switch):
 
    ```json
-   [
-     {"id":"wf-base","name":"Z-Image Turbo general","checkpoint":"z_image_turbo_int8_convrot.safetensors",
-      "steps":8,"cfg":1,"sampler_name":"res_multistep","scheduler":"simple","min_side":512,"max_side":1920},
-     {"id":"wf-small","name":"Small-size tier","checkpoint":"z_image_turbo_int8_convrot.safetensors",
-      "steps":8,"cfg":1,"sampler_name":"res_multistep","scheduler":"simple","min_side":512,"max_side":1088}
-   ]
+   {"default": "wf-base", "list": [
+     {"id":"wf-base","name":"Z-Image Turbo general","checkpoint":"z_image_turbo_int8_convrot.safetensors","steps":8,"cfg":1},
+     {"id":"wf-qwen","name":"Qwen-Image 2.1","checkpoint":"qwen_image_2.1_int8_convrot.safetensors","steps":25,"cfg":1},
+     {"id":"wf-sensenova","name":"SenseNova U1.6","checkpoint":"sensenova_u1.6_8b_mot_int8_convrot.safetensors","steps":8,"cfg":1}
+   ]}
    ```
 
-   Restart the cloud service after saving; the LLM only picks workflows from the whitelist.
-   No client-side change is needed. The default output size is 1920×1080.
-4. No ComfyUI node plugins to install: the template uses standard nodes (CLIP encode → AuraFlow sampling → KSampler → VAEDecode → SaveImage);
-   only the standard nodes and models above must exist.
-5. aw-agent ships a watchdog: after repeated failed heartbeats it relaunches ComfyUI via `comfyui_cmd` in aw-agent.json
-   (a same-directory bat name), and periodically checks `agent/latest` to update itself.
+   The three built-in models are merged into the whitelist automatically (legacy array format stays compatible);
+   console switches apply to the whole chain immediately, no restart.
+5. aw-agent ships with a watchdog: after repeated heartbeat failures it relaunches ComfyUI via `comfyui_cmd`
+   (the launch script has port checks and a race guard - no duplicate processes, no popping black windows),
+   and it keeps itself updated via periodic `agent/latest` checks.
 
 ## Cloud service deployment
 
@@ -300,7 +315,8 @@ server {
 }
 ```
 
-> Note: the cloud service needs no WebSocket; the whole client flow is HTTP polling, so the reverse proxy needs no extra config.
+> Note: the client is plain HTTP polling; the **render machine holds an SSE long connection** for task doorbells - disable buffering for that path:
+> `location /api/v1/agent/stream { proxy_pass ...; proxy_buffering off; }`.
 > The pairing relay page and update-package downloads share the same domain (`/d/{code}`, `/releases/`); the website is hosted by the cloud service itself (`AW_SITE`).
 
 ### Admin dashboard
@@ -350,7 +366,7 @@ see all users (today's LLM/render usage, disabled state), recent render records,
 ## FAQ
 
 - **Does it work offline?** The client needs access to your cloud service; offline the backup pool still swaps wallpapers and uploads resume once reconnected.
-- **Render speed and cost?** Z-Image Turbo takes ~30 s/image at 1080p on an RTX 4060;
+- **Render speed and cost?** About 30 s/image on a consumer GPU (RTX 4060 class), depending on model and size;
   at one image per hour, a single consumer GPU can serve dozens of users.
 - **Which LLMs are supported?** Any OpenAI-compatible endpoint (default Xiaomi MiMo); with no key configured it uses the local engine automatically, with no loss of function.
 - **Why no tray/background process?** This is a design red line: at any moment either a window is open, or it is nowhere in the system.

@@ -12,7 +12,7 @@
 
 **AI 壁纸工坊**不是一个壁纸图库,而是一台为你一个人工作的壁纸生成器:
 Windows 计划任务每小时静默触发一次 → 云端 LLM 结合你的偏好画像与近期历史规划提示词 →
-ComfyUI(Z-Image Turbo)出图 → 按屏幕物理分辨率适配 → 自动更换桌面壁纸。**你什么都不用做。**
+ComfyUI 出图(默认 Z-Image Turbo, 面板可切 Qwen-Image 2.1 / SenseNova U1.6) → 按屏幕物理分辨率适配 → 自动更换桌面壁纸。**你什么都不用做。**
 
 零注册、零登录、无托盘、无常驻进程——关掉窗口,系统里就没有它的进程。
 
@@ -33,6 +33,13 @@ ComfyUI(Z-Image Turbo)出图 → 按屏幕物理分辨率适配 → 自动更换
 
 ## 特性
 
+- **三个开源出图模型, 面板一键切换**: Z-Image Turbo(默认) / Qwen-Image 2.1 / SenseNova U1.6,
+  管理面板「出图模型」热切换即时生效; 模板由云端自动下发到出图机(启动 + 每 6 小时同步), 换模型不碰出图机。
+- **VIP 不限配额**: 管理面板用户详情一键开关——出图与 LLM 配额全放行(用量照常计数, 统计不断)。
+- **多出图机就绪**: 心跳按机器名分台、任务认领记归属、看板逐台显示在线状态; 第二台装同版 aw-agent 即并入领任务, 云端零配置。
+- **回退提示词精简**: 大模型超时/失败时改用「风格+题材」精简短语直发给出图机, 不再出现生硬裸标签; 换图等待超时已放宽至 60 秒。
+- **大神的审美(官网栏目)**: 管理面板浏览全部生成壁纸、点缩略图看原图、勾选即上官网精选;
+  官网滚动墙展示最新推荐, 点开即下(同 IP 十分钟 3 张限流, 引导下载客户端)。
 - **偏好即点即生效**: 风格包一键多选 + 五维细选(点一下喜欢、再点一下讨厌) + 自定义关键词, 改动自动保存;
   满意度回访与你的操作信号会触发偏好漂移检测, 静默微调画像。
 - **每小时自动更新**: 计划任务触发秒级进程, 出图换图后退出, 无后台驻留。
@@ -46,7 +53,7 @@ ComfyUI(Z-Image Turbo)出图 → 按屏幕物理分辨率适配 → 自动更换
 - **历史收藏与删除同步云端**: 本地每张图都能标红心、删除(旧时间戳留档同样可标), 带云端副本的一并清理, 手机电脑看到同一份收藏。
 - **多设备配对一目了然**: 设置页列出全部已配对设备——手机显示型号, PC 显示机器名。
 - **换一张有分段进度**: 点「立即换一张」实时出图, 规划 → 云端生成(带秒数)→ 下载 → 设置四段趣味文案轮播。
-- **9 个预设风格包, 云端实时更新**: 包只给骨架(五维各挑标签), 细节自己在偏好页细选里微调; 词典由服务端下发, 更新即生效、无需升级客户端; 词条方向词与风格包可在管理看板「提示词」页直接增删改, 保存即生效。
+- **预设风格包, 云端实时增删**: 包只给骨架(五维各挑标签), 细节自己在偏好页细选里微调; 词典由服务端下发, 更新即生效、无需升级客户端; 词条方向词与风格包可在管理看板「提示词」页直接增删改, 保存即生效。
 - **轻**: 客户端为 ~14MB 单文件(Go 编译, 内嵌 WebView2 引导器; Win11 自带运行时)。
 
 ## 截图
@@ -67,13 +74,13 @@ ComfyUI(Z-Image Turbo)出图 → 按屏幕物理分辨率适配 → 自动更换
                  HTTPS(匿名 token, 仅出站)
 ┌────────────────────────▼──────────────────────────────────┐
 │  云服务(Go + SQLite 单二进制, 自托管)                        │
-│  匿名注册/配额/限流      LLM 写正向提示词, 规则合成反向提示词  │
+│  匿名注册/配额/限流      LLM 按方向词写提示词(词典面板热编辑)  │
 │  出图任务队列(normal/idle)  预生成池·画像历史/收藏·自更新分发 │
 └────────────────────────┬──────────────────────────────────┘
             领任务与回报(出图机 aw-agent 主动外拨, 仅出站)
 ┌────────────────────────▼──────────────────────────────────┐
-│  出图机 aw-agent(单进程, 取代 frpc 隧道)                    │
-│  领任务→本地工作流模板注入→ComfyUI(Z-Image Turbo)→转码上传   │
+│  出图机 aw-agent(单文件; 多机横向扩容就绪, 取代 frpc 隧道)    │
+│  领任务→模板占位符注入→ComfyUI(三模型任一)→转码上传          │
 │  ComfyUI 看门狗自动拉起 · 崩溃自愈 · 版本管理与自动更新      │
 └────────────────────────┬──────────────────────────────────┘
                   PUT 直传(国内链路)
@@ -102,7 +109,7 @@ ComfyUI(Z-Image Turbo)出图 → 按屏幕物理分辨率适配 → 自动更换
 
 ### 偏好是怎么"学"到的
 
-1. **细选三态**: 五维共 90 个词条(风格 22 / 题材 42 / 色调 6 / 情绪 10 / 构图 10),
+1. **细选三态**: 五维词条以服务端词典为准(看板「提示词」页可增删, 双端零发版生效),
    点选"喜欢 / 中立 / 讨厌", 映射为画像权重(0.9 / 0.3 / 0.05); 风格包可一键多选。
 2. **漂移检测**: 只采纳真实用户行为(重置偏好、重新应用某张壁纸、调权重、回访选择),
    同向证据积累后微调画像; 不依赖"壁纸存活时长"之类的推测信号, 避免打扰与误判。
@@ -112,7 +119,7 @@ ComfyUI(Z-Image Turbo)出图 → 按屏幕物理分辨率适配 → 自动更换
 出图链路唯一形态: **客户端 → 云端 → 出图机(aw-agent)**, 无其他模式。
 
 1. 一台服务器(可与出图机同机): 编译运行云服务(见「云服务部署」), 配置 LLM 密钥与 OSS 密钥。
-2. 一台出图机: ComfyUI + 消费级 NVIDIA 显卡(Z-Image Turbo 1080p 约 30 秒/张),
+2. 一台出图机: ComfyUI + 消费级 NVIDIA 显卡(约 30 秒/张, 视模型与尺寸),
    再运行 `aw-agent.exe`(见「ComfyUI 准备清单」)——领任务、出图、上传全由它完成, 无需任何入站端口。
    本地部署同理: 出图机侧仍以 aw-agent 作为中间层接入云端。
 3. 客户端已预置云服务地址, 双击运行即用。
@@ -151,7 +158,8 @@ go build -trimpath -ldflags "-s -w -H=windowsgui" -o dist\AIWallpaper.exe .
 wallpaper/
 ├── main.go                       # 无参=GUI(设置面板);--tick=静默单次;--apply-update=换装助手
 ├── build.ps1                     # 一键构建(测试 → 客户端 → 云服务)
-├── assets/workflow_template.json # Z-Image Turbo 工作流模板(占位符注入; 出图机 aw-agent 的 default.json 与其同源)
+├── assets/workflow_template.json # Z-Image 模板(与 cloud/workflows/tpl/wf-base.json 同源)
+├── cloud/workflows/tpl/        # 三模型占位符模板真源(embed 兜底, 启动 seed; aw-agent 自动同步)
 ├── aw-agent/                    # 出图机统一代理(领任务渲染+OSS上传+看门狗+自动更新)
 ├── internal/
 │   ├── config/                   # 配置与画像读写(%LOCALAPPDATA%\AIWallpaper)
@@ -169,7 +177,7 @@ wallpaper/
 ├── cloud/                        # 独立云服务(单独编译部署)
 │   ├── main.go                   # 装配 + 管理看板 /admin?token=
 │   ├── api.go                    # /api/v1 全部接口
-│   ├── handlers_agent.go         # 出图机代理协议(claim/rendered/版本上报)
+│   ├── handlers_agent.go         # 出图机代理协议(claim/rendered/版本上报/模板下发)
 │   ├── queue.go                  # 协调器(主动预生成钩子 + 代理卡死回收)
 │   ├── prompts.go                # LLM 规划 + 容错解析 + 本地引擎兜底
 │   ├── workflows.go              # 出图工作流注册表(白名单)
@@ -187,7 +195,7 @@ wallpaper/
 | `AIWallpaper.exe --tick` | 计划任务每小时触发: 无窗口静默出图换壁纸后退出 |
 | `AIWallpaper.exe --apply-update ...` | 内部换装助手(静默自更新用, 普通用户无需关心) |
 
-设置面板页签: 当前壁纸(反馈/立即换一张) | 偏好(权重调节/重置偏好) | 历史(本地/云端收藏、删除、只看收藏) | 设置(间隔/任务修复/更新/设备同步) |
+设置面板页签: 当前壁纸(反馈/立即换一张) | 偏好(风格包多选/五维细选/自定义关键词) | 历史(本地/云端收藏、删除、只看收藏) | 设置(间隔/任务修复/更新/设备同步) |
 历史(缩略图/重新应用/打开本地图库) | 同步(匿名 user_id/扫码配对新设备) | 更新与回访(版本/更新检查/回访周期)。
 
 以上手工操作(重置偏好、历史页重新应用、调权重)均本地记为漂移事件并上报云端,
@@ -215,31 +223,37 @@ logs\runtime.log     运行日志(1MB × 3 份轮转)
 
 1. 本机可访问即可: aw-agent 探测 `127.0.0.1` 的 8188/18188 端口,
    **无需对云服务或局域网开放任何入站端口**(frpc 隧道已退役)。
-2. 安装 Z-Image Turbo 工作流所需模型:
+2. 按启用的模型安装对应文件——管理面板切到哪个模型, 出图机就要备齐哪个:
 
-   - `models/diffusion_models/z_image_turbo_int8_convrot.safetensors`(UNet)
-   - `models/text_encoders/qwen_3_4b_fp4_mixed.safetensors`(CLIP, lumina2)
-   - `models/vae/ae.safetensors`(VAE)
+   - **Z-Image Turbo(默认)**:
+     - `models/diffusion_models/z_image_turbo_int8_convrot.safetensors`(UNet)
+     - `models/text_encoders/qwen_3_4b_fp4_mixed.safetensors`(CLIP, lumina2)
+     - `models/vae/ae.safetensors`(VAE)
+   - **Qwen-Image 2.1**:
+     - `qwen_image_2.1_int8_convrot.safetensors`(UNET) · `qwen3vl_8b_int8_convrot.safetensors`(CLIP)
+     - `qwen_image_2.1_vae_bf16.safetensors`(VAE) · ComfyUI 自定义节点 `TextEncodeQwenImage21`
+   - **SenseNova U1.6**:
+     - `sensenova_u1.6_8b_mot_int8_convrot.safetensors`(checkpoint)
+     - `sensenova_u1.6_8b_mot_8step_lora_bf16.safetensors`(8 步 Turbo LoRA)
+     - ComfyUI 自定义节点 `SenseNovaConditioning`
 
-3. **工作流模板随 aw-agent 分发**: 与 exe 同目录的 `default.json` 即模板, 含
-   `{{POSITIVE}}/{{NEGATIVE}}/{{WIDTH}}/{{HEIGHT}}/{{SEED}}` 占位符——换模型、换工作流只改这一个文件, 不动程序。
-   云端 `clouddata/workflows.json` 注册表(首次启动生成)负责工作流 ID 与出图尺寸范围(min_side/max_side),
-   未知 ID 自动回落 `default.json`; 注册表示例:
+3. **工作流模板全自动同步**: 模板真源在云端 `data/workflows/`(三份占位符模板随服务端内嵌 seed),
+   aw-agent 启动时与每 6 小时自动拉取落盘为 `{workflow_id}.json`——**换模型、改模板无需手工拷文件**。
+   全部模板含 `{{POSITIVE}}/{{NEGATIVE}}/{{WIDTH}}/{{HEIGHT}}/{{SEED}}` 占位符:
+   尺寸按设备物理分辨率注入、种子每轮随机(出图机只按 max_side 限宽渲染再放大回物理)。
+4. 云端注册表 `data/workflows.json`(管理面板「出图模型」切换的数据源), 格式:
 
    ```json
-   [
-     {"id":"wf-base","name":"Z-Image Turbo 通用","checkpoint":"z_image_turbo_int8_convrot.safetensors",
-      "steps":8,"cfg":1,"sampler_name":"res_multistep","scheduler":"simple","min_side":512,"max_side":1920},
-     {"id":"wf-small","name":"小尺寸档","checkpoint":"z_image_turbo_int8_convrot.safetensors",
-      "steps":8,"cfg":1,"sampler_name":"res_multistep","scheduler":"simple","min_side":512,"max_side":1088}
-   ]
+   {"default": "wf-base", "list": [
+     {"id":"wf-base","name":"Z-Image Turbo 通用","checkpoint":"z_image_turbo_int8_convrot.safetensors","steps":8,"cfg":1},
+     {"id":"wf-qwen","name":"Qwen-Image 2.1","checkpoint":"qwen_image_2.1_int8_convrot.safetensors","steps":25,"cfg":1},
+     {"id":"wf-sensenova","name":"SenseNova U1.6","checkpoint":"sensenova_u1.6_8b_mot_int8_convrot.safetensors","steps":8,"cfg":1}
+   ]}
    ```
 
-   保存后重启云服务生效; LLM 仅在白名单内选择工作流。客户端无需任何改动, 默认出图尺寸 1920×1080。
-4. 无需安装 ComfyUI 节点插件: 模板为标准节点(CLIP 编码 → AuraFlow 采样 → KSampler → VAEDecode → SaveImage),
-   只要求上述标准节点与模型存在。
-5. aw-agent 自带看门狗: 连续心跳失败会按 `aw-agent.json` 的 `comfyui_cmd`(同目录批处理名)自动拉起 ComfyUI,
-   并定期经 `agent/latest` 检查、自动更新自身。
+   内置三模型自动补入白名单(旧数组格式兼容); 面板切换保存即全链路生效, 无需重启。
+5. aw-agent 自带看门狗: 连续心跳失败按 `aw-agent.json` 的 `comfyui_cmd` 自动拉起 ComfyUI
+   (启动脚本带端口检测与竞态守卫, 不会重复拉起进程、不弹黑窗); 并定期经 `agent/latest` 检查、自动更新自身。
 
 ## 云服务部署
 
@@ -311,13 +325,14 @@ server {
 }
 ```
 
-> 提示: 云服务不需要 WebSocket; 客户端全链路为 HTTP 轮询, 反代无需额外配置。
+> 提示: 客户端为 HTTP 轮询; **出图机经 SSE 长连接收任务门铃**——反代需对该路径关闭缓冲:
+> `location /api/v1/agent/stream { proxy_pass ...; proxy_buffering off; }`。
 > 配对中转页与更新包下载走同一域名(`/d/{code}`、`/releases/`); 官网由云服务内置托管(`AW_SITE`)。
 
 ### 管理看板
 
 浏览器访问 `https://<你的域名>/admin?token=<AW_ADMIN_TOKEN>`:
-查看全部用户(今日 LLM/出图用量、禁用状态)、最近出图记录、漂移事件、任务队列状态、出图机代理在线状态与版本、官网访问统计(PV/UV/下载); 提示词条目与风格包增删改查(方向词/系统提示词热编辑, 保存即生效零编译)。
+查看全部用户(今日 LLM/出图用量、**VIP 徽标与详情开关**、禁用状态)、最近出图记录、漂移事件、任务队列状态、出图机代理逐台在线状态与版本、官网访问统计(PV/UV/下载, **日/周/月趋势**)；提示词条目与风格包增删改查(方向词/系统提示词/回退短语热编辑, 保存即生效零编译)、**「出图模型」下拉热切换**(Z-Image / Qwen-Image 2.1 / SenseNova U1.6)、**「大神审美」栏目**(全量壁纸分页浏览、点缩略图灯箱看原图、勾选即上官网精选)。
 
 ## 客户端版本发布(静默自更新)
 
@@ -331,7 +346,7 @@ server {
      "file": "AIWallpaper-1.2.18.exe",
      "sha256": "<64 位 hex>",
      "size": 14081024,
-     "notes": "设备厂商型号显示·华为壁纸修复",
+     "notes": "换图超时60秒 · 回退提示词精简 · 规划失败跳过",
      "url": "https://gitee.com/QQ941748/ai-wallpaper-workshop/releases/download/v1.2.18/AIWallpaper.exe"
    }
    ```
@@ -361,7 +376,7 @@ server {
 ## FAQ
 
 - **不联网能用吗?** 客户端需能访问云服务; 离线时备用池仍可换图, 联网后自动补传。
-- **出图速度与成本?** Z-Image Turbo 在 RTX 4060 上 1080p 约 30 秒/张;
+- **出图速度与成本?** 消费级显卡(RTX 4060 级)约 30 秒/张, 视模型与尺寸而定;
   每小时一张的频率下, 一台消费级显卡可服务数十位用户。
 - **支持哪些 LLM?** 任意 OpenAI 兼容接口(默认小米 MiMo); 不配置密钥时自动使用本地引擎, 功能不残缺。
 - **为什么没有托盘/后台进程?** 这是设计红线: 任何时刻要么窗口开着, 要么系统里没有它。
