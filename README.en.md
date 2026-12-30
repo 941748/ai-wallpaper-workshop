@@ -383,5 +383,12 @@ see all users (today's LLM/render usage, disabled state), recent render records,
 
 ## License
 
-[AGPL-3.0](https://www.gnu.org/licenses/agpl-3.0.html) — you may freely use, modify, and self-host it;
-if you offer a modified version to others as a network service, you must open-source your changes under the same license.
+**Dual-licensed, choose one**:
+
+- **[AGPL-3.0](https://www.gnu.org/licenses/agpl-3.0.html)** — free for individuals, research and
+  self-hosted use; serving modified versions over a network requires releasing your changes under the same license.
+- **Commercial license** — required for selling/distributing the software, running paid services based on it,
+  or closed-source use; see [LICENSE-COMMERCIAL.md](LICENSE-COMMERCIAL.md).
+
+Personal daily use, learning/research and internal non-commercial self-hosting are **always free, no paperwork**.
+
