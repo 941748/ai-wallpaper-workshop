@@ -11,12 +11,11 @@ $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 Set-Location $repoRoot
 
-$tokenFile = $env:GITEE_TOKEN_FILE
-if (-not (Test-Path $tokenFile)) {
-    Write-Host "[error] token file not found: $tokenFile" -ForegroundColor Red
+$tk = $env:GITEE_TOKEN
+if (-not $tk) {
+    Write-Host "[error] GITEE_TOKEN env var not set" -ForegroundColor Red
     exit 1
 }
-$tk = (Get-Content $tokenFile -Raw).Trim()
 $filePath = (Resolve-Path $File).Path
 $sizeMB = [math]::Round((Get-Item $filePath).Length / 1MB, 1)
 

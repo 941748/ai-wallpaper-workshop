@@ -11,14 +11,13 @@ Set-Location $repoRoot
 Write-Host "=== Sync to Gitee + GitHub ===" -ForegroundColor Cyan
 
 # ---------- 1) Gitee (direct; one-shot oauth2 URL, not stored in git config) ----------
-$tokenFile = $env:GITEE_TOKEN_FILE
-if (Test-Path $tokenFile) {
-    $tk = (Get-Content $tokenFile -Raw).Trim()
+$tk = $env:GITEE_TOKEN
+if ($tk) {
     Write-Host "[1/2] Push Gitee..."
     git push "https://oauth2:$tk@gitee.com/QQ941748/ai-wallpaper-workshop.git" main
     Write-Host "  Gitee done" -ForegroundColor Green
 } else {
-    Write-Host "  [skip] token file not found: $tokenFile" -ForegroundColor Yellow
+    Write-Host "  [skip] GITEE_TOKEN env var not set" -ForegroundColor Yellow
 }
 
 # ---------- 2) GitHub (direct first; fallback: frp proxy, auto start/stop) ----------
