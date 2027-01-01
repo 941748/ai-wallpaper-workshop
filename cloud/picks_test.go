@@ -12,9 +12,15 @@ import (
 // pickFixture 造一张 done+归档的图(带 OSS key), 供推荐链路测试。
 func pickFixture(t *testing.T, ts *testServer, uid, jobID, pos string) {
 	t.Helper()
+	pickFixtureWF(t, ts, uid, jobID, pos, "std")
+}
+
+// pickFixtureWF 同 pickFixture, 可指定出图工作流 ID。
+func pickFixtureWF(t *testing.T, ts *testServer, uid, jobID, pos, wf string) {
+	t.Helper()
 	if err := ts.st.CreateJob(store.Job{
 		JobID: jobID, UserID: uid, Kind: "gen", Priority: "normal",
-		Positive: pos, Width: 1344, Height: 768, WorkflowID: "std",
+		Positive: pos, Width: 1344, Height: 768, WorkflowID: wf,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -182,6 +188,43 @@ func TestAdminPicksAuthAndList(t *testing.T) {
 		map[string]any{"job_id": "nope", "on": true})
 	if !strings.Contains(string(raw), "归档不存在") {
 		t.Fatalf("不存在应报错: %s", raw)
+	}
+}
+
+// TestAdminPicksWorkflowName 面板列表带出图模型名(灯箱展示): 注册表命中出展示名,
+// 未登记 ID 回退原值; 提示词全文下发(不截断)。
+func TestAdminPicksWorkflowName(t *testing.T) {
+	ts := newTestServer(t, "", false)
+	setOSSEnv(t)
+	uid, _ := ts.register(t)
+	long := strings.Repeat("暮色山峦层叠", 40)
+	pickFixtureWF(t, ts, uid, "wf-q", "雪山湖水", "wf-qwen")
+	pickFixtureWF(t, ts, uid, "wf-long", long, "wf-base")
+	pickFixtureWF(t, ts, uid, "wf-std", "古城雨巷", "std")
+	ts.api.adminToken = "adm-wf"
+
+	_, raw := ts.do(t, "GET", "/api/v1/admin/picks?token=adm-wf&page=1&size=48", "", nil)
+	var env struct {
+		Data struct {
+			Items []map[string]any `json:"items"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &env); err != nil || len(env.Data.Items) != 3 {
+		t.Fatalf("列表: n=%d err=%v raw=%s", len(env.Data.Items), err, raw)
+	}
+	byID := map[string]map[string]any{}
+	for _, it := range env.Data.Items {
+		id, _ := it["id"].(string)
+		byID[id] = it
+	}
+	if byID["wf-q"]["wf"] != "wf-qwen" || byID["wf-q"]["wf_name"] != "Qwen-Image 2.1" {
+		t.Fatalf("注册表命中应出展示名: %v", byID["wf-q"])
+	}
+	if byID["wf-std"]["wf_name"] != "std" {
+		t.Fatalf("未登记 ID 应回退原值: %v", byID["wf-std"])
+	}
+	if got, _ := byID["wf-long"]["pos"].(string); got != long {
+		t.Fatalf("提示词应全文下发(不截断): len=%d want=%d", len(got), len(long))
 	}
 }
 

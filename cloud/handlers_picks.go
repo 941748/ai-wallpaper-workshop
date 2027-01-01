@@ -111,6 +111,8 @@ func (a *API) handleAdminPicksList(w http.ResponseWriter, r *http.Request) {
 			"h":       p.Height,
 			"pos":     p.Positive,
 			"combo":   p.Combo,
+			"wf":      p.WorkflowID,
+			"wf_name": wfDisplayName(a.reg, p.WorkflowID),
 			"created": p.CreatedAt,
 			"picked":  p.Picked,
 			"thumb":   thumb,
@@ -145,4 +147,15 @@ func (a *API) handleAdminPickToggle(w http.ResponseWriter, r *http.Request) {
 	}
 	a.logf("大神审美 %s job=%s", map[bool]string{true: "推荐", false: "取消推荐"}[body.On], body.JobID)
 	writeOK(w, map[string]bool{"picked": body.On})
+}
+
+// wfDisplayName 出图模型展示名(面板大神审美灯箱): 注册表命中返回 Name(如 "Qwen-Image 2.1"),
+// 未登记/旧数据(如 "std")回退原值; 空则空串(前端不显示模型段)。
+func wfDisplayName(reg *Registry, id string) string {
+	if reg != nil {
+		if w, ok := reg.Get(id); ok && w.Name != "" {
+			return w.Name
+		}
+	}
+	return id
 }

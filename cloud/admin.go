@@ -143,13 +143,16 @@ select.pti,select{background:var(--bg);border:1px solid var(--line);color:var(--
 .pkcard.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
 .pkbox{position:fixed;inset:0;z-index:60;background:rgba(4,7,13,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:26px}
 .pkbox[hidden]{display:none}
-.pkbox img{max-width:min(92vw,1400px);max-height:78vh;object-fit:contain;border:1px solid var(--line);background:#000}
+.pkbox img{max-width:min(92vw,1400px);max-height:66vh;object-fit:contain;border:1px solid var(--line);background:#000}
 .pkx{position:absolute;top:14px;right:20px;font-size:30px;background:none;border:none;color:#cfd8e6;cursor:pointer}
 .pkarr{position:absolute;top:50%;transform:translateY(-50%);font-size:44px;background:rgba(255,255,255,.06);border:1px solid var(--line);color:#e8edf6;width:52px;height:76px;cursor:pointer;border-radius:8px}
 .pkarr:hover{background:rgba(255,255,255,.14)}
 #pkL{left:18px}#pkR{right:18px}
-.pkmeta{margin-top:12px;display:flex;gap:22px;align-items:center;color:var(--muted);font-size:13px;max-width:92vw;flex-wrap:wrap;justify-content:center}
+.pkmeta{margin-top:12px;display:flex;flex-direction:column;align-items:center;gap:8px;color:var(--muted);font-size:13px;max-width:min(92vw,1400px);width:100%}
+.pkrow{display:flex;gap:22px;align-items:center;flex-wrap:wrap;justify-content:center}
 .pkmeta label{cursor:pointer;color:var(--fg)}
+.pkprompt{width:100%;max-height:22vh;overflow-y:auto;white-space:pre-wrap;word-break:break-word;line-height:1.65;text-align:center;color:#dbe4f0;padding:8px 12px;border:1px solid rgba(255,255,255,.14);border-radius:8px;background:rgba(255,255,255,.04)}
+.pkprompt[hidden]{display:none}
 </style></head><body>
 <header>
 <h1>{{.App}} 云服务 · v{{.Version}} · 管理看板</h1>
@@ -286,7 +289,7 @@ select.pti,select{background:var(--bg);border:1px solid var(--line);color:var(--
 <button class="pkarr" id="pkL" title="上一张(&#8249;)">&#8249;</button>
 <img id="pkImg" alt="原图预览">
 <button class="pkarr" id="pkR" title="下一张(&#8250;)">&#8250;</button>
-<div class="pkmeta"><span id="pkMeta"></span><label><input type="checkbox" id="pkPick">推荐到官网</label></div>
+<div class="pkmeta"><div class="pkrow"><span id="pkMeta"></span><label><input type="checkbox" id="pkPick">推荐到官网</label></div><div class="pkprompt" id="pkPrompt" hidden></div></div>
 </div>
 </section>
 
@@ -934,7 +937,11 @@ function pkOpen(i){
   if (!it) return;
   PKV.idx = i;
   document.getElementById('pkImg').src = it.orig || it.thumb; // 灯箱看原图(选图细看)
-  document.getElementById('pkMeta').textContent = it.w + '×' + it.h + ' · ' + it.created + ' · ' + (it.pos || '').slice(0, 160);
+  const wfn = it.wf_name || it.wf || '';
+  document.getElementById('pkMeta').textContent = it.w + '×' + it.h + (wfn ? ' · ' + wfn : '') + ' · ' + it.created;
+  const pp = document.getElementById('pkPrompt');
+  pp.textContent = it.pos || ''; // 提示词完整显示(超长时区域内滚动, 不再截断)
+  pp.hidden = !it.pos;
   document.getElementById('pkPick').checked = !!it.picked;
   document.getElementById('pkBox').hidden = false;
 }

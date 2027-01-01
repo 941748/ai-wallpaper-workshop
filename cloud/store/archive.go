@@ -115,23 +115,24 @@ func (s *Store) SetArchiveFav(jobID string, fav bool) error {
 
 // PickRow 推荐视角的归档行(官网栏目与面板浏览共用)。
 type PickRow struct {
-	JobID     string
-	Width     int
-	Height    int
-	Positive  string
-	Combo     string
-	CreatedAt string
-	OssKey    string
-	PickedAt  string
-	Picked    bool
+	JobID      string
+	Width      int
+	Height     int
+	Positive   string
+	Combo      string
+	WorkflowID string
+	CreatedAt  string
+	OssKey     string
+	PickedAt   string
+	Picked     bool
 }
 
-const pickCols = `job_id, width, height, positive, combo, created_at, oss_key, picked_at, picked`
+const pickCols = `job_id, width, height, positive, combo, COALESCE(workflow_id,''), created_at, oss_key, picked_at, picked`
 
 func scanPick(rows interface{ Scan(...any) error }) (*PickRow, error) {
 	var p PickRow
 	var picked int
-	if err := rows.Scan(&p.JobID, &p.Width, &p.Height, &p.Positive, &p.Combo,
+	if err := rows.Scan(&p.JobID, &p.Width, &p.Height, &p.Positive, &p.Combo, &p.WorkflowID,
 		&p.CreatedAt, &p.OssKey, &p.PickedAt, &picked); err != nil {
 		return nil, err
 	}

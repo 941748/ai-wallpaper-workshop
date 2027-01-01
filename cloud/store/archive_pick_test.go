@@ -62,6 +62,11 @@ VALUES(?, 'u1', 'gen', ?, 1344, 768, 1, ?, 'style/realism', 'std', ?, '')`,
 	if err != nil || total != 3 || len(rows) != 3 {
 		t.Fatalf("全部: total=%d n=%d err=%v", total, len(rows), err)
 	}
+	for _, r := range rows {
+		if r.WorkflowID != "std" {
+			t.Fatalf("应读回 workflow_id: %q", r.WorkflowID)
+		}
+	}
 	rows, total, err = s.ListArchivePicked(1, 48, true, "")
 	if err != nil || total != 1 || rows[0].JobID != "a1" {
 		t.Fatalf("仅推荐: total=%d rows=%v err=%v", total, rows, err)

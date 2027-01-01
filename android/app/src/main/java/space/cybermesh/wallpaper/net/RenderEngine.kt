@@ -16,6 +16,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 import java.io.File
+import java.io.IOException
 
 /** 出图进度状态(供 UI 展示)。 */
 sealed class RenderState {
@@ -118,6 +119,11 @@ object RenderEngine {
             withTimeout(60_000) { Api.download(sess.token, "/api/v1/generate/$jobId/image") }
         } catch (e: TimeoutCancellationException) {
             throw ApiException(CLOUD_LOST)
+        } catch (e: IOException) {
+            val m = e.message ?: ""
+            // 409/404: 任务已完成但成品已被删(或任务行已清理) → 按任务不存在处理, 上层据此丢弃续传记录
+            if (m.contains("HTTP 409") || m.contains("HTTP 404")) throw ApiException("任务不存在")
+            throw e
         }
 
         val dir = File(ctx.filesDir, "wallpapers").apply { mkdirs() }

@@ -150,6 +150,11 @@ private fun jobIdOf(f: File): String? {
     return mid.takeIf { s -> (s.length == 16 || s.length == 24) && s.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' } }
 }
 
+/** 删除的正是断点续传记录里的任务时清掉该记录, 避免下次"换一张"续到已删任务上。 */
+private suspend fun clearLastJobIfDeleted(session: Session, jobId: String) {
+    if (session.lastJob().substringBefore("|") == jobId) session.setLastJob("")
+}
+
 /** 画廊: 换一张(完整出图链路) + 本地/云端双模点按即设、长按删除、心形收藏。 */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -390,6 +395,7 @@ fun GalleryScreen(session: Session) {
                         scope.launch {
                             if (jobId != null) {
                                 runCatching { Api.deleteImage(session.state.value.token, jobId) }
+                                clearLastJobIfDeleted(session, jobId)
                             }
                             f.delete()
                             refresh()
@@ -416,6 +422,7 @@ fun GalleryScreen(session: Session) {
                                 .onSuccess {
                                     cloudItems = cloudItems.filterNot { x -> x.jobId == row.jobId }
                                     cloudOffset = (cloudOffset - 1).coerceAtLeast(0)
+                                    clearLastJobIfDeleted(session, row.jobId)
                                 }
                                 .onFailure { toast(friendlyError(it)) }
                         }

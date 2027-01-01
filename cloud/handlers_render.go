@@ -86,8 +86,13 @@ func (a *API) handleJobImage(w http.ResponseWriter, r *http.Request) {
 		writeFail(w, http.StatusNotFound, "任务不存在")
 		return
 	}
-	if job.Status != "done" || (job.ImagePath == "" && job.OssKey == "") {
+	if job.Status != "done" {
 		writeFail(w, http.StatusConflict, "成品尚未就绪")
+		return
+	}
+	if job.ImagePath == "" && job.OssKey == "" {
+		// 已完成但成品引用为空(用户删除了图片) → 按任务不存在返回, 客户端据此丢弃断点续传记录转新出图
+		writeFail(w, http.StatusNotFound, "任务不存在")
 		return
 	}
 	if err := a.st.RecordSiteEvent("img_dl", u.UserID, siteVisitorIP(r)); err != nil {

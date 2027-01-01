@@ -1,4 +1,5 @@
 # 官网素材处理: 生成图 PNG → 压缩 JPG(一次性辅助脚本, 重新生成素材时改 $src 路径)
+# 注意: $src 为旧机用户目录(<source-png-dir>), 本机未迁移; 素材已生成, 仅在重跑时需改
 # 用法: powershell -ExecutionPolicy Bypass -File tools\make-site-assets.ps1
 Add-Type -AssemblyName System.Drawing
 $src = "<source-png-dir>"
