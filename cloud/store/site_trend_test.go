@@ -32,7 +32,10 @@ func TestSiteTrend(t *testing.T) {
 	ins(at(now, 13), "pick_dl", "h1")
 	ins(at(now, 14), "dl", "h2")
 	// 8 天前: pv u4 → 落上一周
-	ins(at(now.AddDate(0, 0, -8), 9), "pv", "u4")
+	// 前月 25 日: 与下面 lastM(上月15)保证不同月——原"8天前"在月初会落进上月,
+	// 与 lastM 撞同一个月桶导致 PV 断言漂移(2027-01-02 跨年时暴露)
+	prevM25 := time.Date(now.Year(), now.Month(), 25, 0, 0, 0, 0, now.Location()).AddDate(0, -2, 0)
+	ins(at(prevM25, 9), "pv", "u4")
 	// 上月 15 日: pv u5 → 落上一月
 	lastM := time.Date(now.Year(), now.Month(), 15, 0, 0, 0, 0, now.Location()).AddDate(0, -1, 0)
 	ins(at(lastM, 9), "pv", "u5")
